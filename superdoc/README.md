@@ -12,7 +12,35 @@ sections below to find the doc you need.
 
 - [Extension System](features/extension-system.md) — the module/builder engine extensions plug into.
 - [Scoped Config](features/scoped-config.md) — four-layer config inheritance (extension default / global / profile / game).
-- [Settings GUI](features/settings-gui.md) — the settings window and how it renders module config.
+  - [Module config migration](features/module-config-migration.md) — moving a module's config across scopes on fork / rename.
+  - [Profile management](features/profile-management.md) — renaming or deleting a profile sweeps every reference.
+- [Settings GUI](features/settings-gui.md) — hub for the settings window; links to the pages below.
+  - [Settings window](features/settings-window.md) — modes, title bar, Config layout, General Settings panel, confirmation dialog.
+  - [IDE layout](features/ide-layout.md) — `Mode::Ide` panel layout.
+  - [IDE module header](features/ide-module-header.md) — the full-width IDE header band.
+  - [Navigation panel](features/settings-navigation.md) — nav body, bottom band, `NavSel`, the "Global Profile" label.
+  - [Category tab bar](features/nav-category-tab-bar.md) — Profiles / IDE Mode / Settings tabs.
+  - [Module tree](features/module-tree.md) — `cur_specs` and the module tree.
+  - [Field rendering](features/field-rendering.md) — `render_field`, the config-values editor.
+  - [Field value editors](features/field-value-editors.md) — per-type widgets and write guards.
+  - [Manifest editor](features/module-editor.md) — entering/leaving, key bindings, locked trees, focus stability.
+  - [Manifest editor: structure](features/module-editor-structure.md) — header/status/body split, draft state, editability.
+
+  - [Manifest editor: unsaved guards](features/module-editor-unsaved-guards.md) — leaving or closing with unsaved edits.
+  - [Manifest editor: widgets](features/module-editor-widgets.md) — write-back rules and shared layout idioms.
+  - [Manifest editor: identity](features/module-editor-identity.md) — staged identity edits and trimming.
+  - [Manifest editor: Save](features/module-editor-save.md) — Save vs. Rename independence and gating.
+  - [Manifest editor: Rename](features/module-editor-rename.md) — `perform_rename` and the migrate offer.
+  - [Manifest editor: Fork / Create / Delete](features/module-editor-fork-delete.md) — the module lifecycle operations.
+  - [Module drafts](features/module-drafts.md) — the multi-draft model (S4a).
+  - [Unsaved vs. dirty](features/unsaved-vs-dirty.md) — what counts as unsaved work.
+  - [Launch preview](features/launch-preview.md) — the `Mode::Config` launch-command footer.
+  - [Inheritance preview](features/inheritance-preview.md) — per-layer inheritance table.
+  - [IDE preview](features/ide-mode.md) — preview column, game selector, spec resolution.
+  - [IDE scratch layer](features/ide-preview-scratch-layer.md) — the interactive preview layer (S5a).
+  - [IDE buffer keys](features/ide-preview-buffer-keys.md) — buffer-key namespacing, `show_legend`, `read_only`, widget ids.
+  - [Diagnostics band](features/diagnostics-band.md) — severity vocabulary and the pinned info line.
+  - [Preview lints](features/preview-lints.md) — `preview_lints` and `lossy_env_overwrites`.
 - [Splash & New-Game Wizard](features/splash-and-new-game-wizard.md) — launch splash screen and new-game flow.
 - [Process Supervisor](features/process-supervisor.md) — game process lifecycle management.
 - [Hooks & Scripts](features/hooks-and-scripts.md) — lifecycle hooks and user scripts.
@@ -30,6 +58,8 @@ sections below to find the doc you need.
 
 - [Custom Module Editor](brainstorm/custom-module-editor.md) — design record and decision log for the GUI custom-module editor (implemented; branch `feat/custom-module-editor`).
 - [IDE Mode](brainstorm/ide-mode.md) — design record for the three-column module authoring mode (module tree + editor + live WYSIWYG preview); stages S1–S5 shipped, S6 (IDE settings pane) not built.
+  - [Findings and staging](brainstorm/ide-mode-findings-and-staging.md) — code findings, open items, staged plan S1–S6.
+  - [Applied log](brainstorm/ide-mode-applied-log.md) — what shipped, stage by stage (index of the three log pages).
 
 ## claude-instructions/ — mandatory rules for agents
 

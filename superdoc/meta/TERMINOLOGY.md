@@ -50,7 +50,7 @@ appending. This file stays in context for the whole session.
 
 - **"Global Profile" (UI label for the global scope)** — the nav/banner label for the global
   scope. A pure UI label, **not a Profile**: no `Parent`, not assignable, stored at
-  `global.json`. See `superdoc/features/settings-gui.md`, "Navigation panel".
+  `global.json`. See `superdoc/features/settings-navigation.md`.
 
 - **Backend** — two unrelated uses: an extension's `"Backend"` key routing to a built-in
   Rust handler (`lsfg-vk`, `custom-env`, ...), and Gamescope's per-field "Backend" selector
@@ -74,7 +74,7 @@ appending. This file stays in context for the whole session.
 
 - **IDE mode vs Config mode** — the two top-level GUI modes
   (`crates/ritz-app/src/gui.rs:Mode`): Config edits scope values; IDE is the module-authoring
-  workbench, never persisted. See `superdoc/features/settings-gui.md`.
+  workbench, never persisted. See `superdoc/features/settings-window.md`.
 
 - **Provenance** — which scope a resolved value came from
   (`crates/ritz-core/src/resolve.rs:Provenance`); drives the GUI's inheritance colours.
@@ -84,4 +84,4 @@ appending. This file stays in context for the whole session.
   Profile; the same struct also stores `global.json`. See `superdoc/features/scoped-config.md`.
 
 - **Draft** — an open, editable copy of a module manifest in IDE mode (`GuiApp::drafts`),
-  kept until saved or discarded. See `superdoc/features/settings-gui.md`, "Multi-draft".
+  kept until saved or discarded. See `superdoc/features/module-drafts.md`.

@@ -30,7 +30,7 @@ was that eframe 0.34+ needed a newer rustc than the project's toolchain at the t
 (*unverified today:* `Cargo.toml` sets no `rust-version`, so recheck before treating it as
 a hard block). See [STYLING-GUIDE.md](../ui/STYLING-GUIDE.md) for the two rendering changes the
 0.31 step introduced (`Rounding` → `CornerRadius`, explicit `StrokeKind`), and
-[settings-gui.md](../features/settings-gui.md)'s close-guard section for why the upgrade
+[module-editor-unsaved-guards.md](../features/module-editor-unsaved-guards.md)'s close-guard section for why the upgrade
 did **not** fix the Wayland close-request bug (issue #40) and must not be re-attempted
 for that reason.
 
@@ -149,7 +149,10 @@ Where to read about X. Every capability has its own page:
 | GUI styling rules, theme tokens, do-NOT bans | [ui/STYLING-GUIDE.md](../ui/STYLING-GUIDE.md) |
 | What a JSON module is and how it compiles into a launch command | [features/extension-system.md](../features/extension-system.md) |
 | The four-scope inheritance chain and provenance display | [features/scoped-config.md](../features/scoped-config.md) |
-| The settings window: rendering modules, live launch-command preview | [features/settings-gui.md](../features/settings-gui.md) |
+| Moving a module's stored config on fork / rename; sweeping profile references on rename / delete | [features/module-config-migration.md](../features/module-config-migration.md), [features/profile-management.md](../features/profile-management.md) |
+| The settings window: modes and layout, navigation, field rendering, previews, drafts (hub; index of every settings-GUI page) | [features/settings-gui.md](../features/settings-gui.md) |
+| The IDE manifest editor: entry/exit, unsaved guards, widgets, identity, save, rename, fork/delete | [features/module-editor.md](../features/module-editor.md) (siblings linked from it) |
+| The diagnostics band and its lints | [features/diagnostics-band.md](../features/diagnostics-band.md), [features/preview-lints.md](../features/preview-lints.md) |
 | The pre-launch countdown window and the new-game wizard | [features/splash-and-new-game-wizard.md](../features/splash-and-new-game-wizard.md) |
 | How ritz stays the process Steam tracks; exit codes, signals, live reload | [features/process-supervisor.md](../features/process-supervisor.md) |
 | Shell hooks (PreLaunch/PostSpawn/OnGameReady/PostExit) and ScriptBuilders | [features/hooks-and-scripts.md](../features/hooks-and-scripts.md) |
@@ -175,6 +178,15 @@ Task-oriented cheat-sheet for touching the code:
 - **Change how the launch argv is assembled** — `crates/ritz-core/src/builder.rs:build`;
   block order and the `%command%`-preservation rule live there. See
   [launch-command-assembly.md](../features/launch-command-assembly.md).
+- **Change how a config field renders** — `crates/ritz-app/src/gui.rs:GuiApp::render_field`
+  and `render_value_editor`. See [field-rendering.md](../features/field-rendering.md) and
+  [field-value-editors.md](../features/field-value-editors.md).
+- **Change the IDE manifest editor** — `crates/ritz-app/src/gui.rs:GuiApp::render_module_editor`
+  (rename: `GuiApp::perform_rename`). See [module-editor.md](../features/module-editor.md).
+- **Add or change a preview lint in the diagnostics band** —
+  `crates/ritz-app/src/gui.rs:preview_lints`. See
+  [preview-lints.md](../features/preview-lints.md) and
+  [diagnostics-band.md](../features/diagnostics-band.md).
 - **Change scope precedence or provenance** — `crates/ritz-core/src/resolve.rs:resolve`
   and the `Provenance` enum. See [scoped-config.md](../features/scoped-config.md).
 - **Add a stateful backend** (needs a process lifecycle, not just env/args) — implement

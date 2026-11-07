@@ -91,9 +91,7 @@ rest of the app can treat them as ordinary files on disk.
 
 ## Related links
 
-- [Scoped Config](scoped-config.md) — the "Export on startup: missing-only, never
-  overwrite" section covers the same `bootstrap`/`reexport` split from the config-layer
-  side (why user overrides must never be clobbered).
+- [Scoped Config](scoped-config.md) — the config layers whose user overrides the missing-only `bootstrap` / `reexport` split exists to protect.
 - [Extension System](extension-system.md) — how the manifests this page exports get
   parsed, resolved, and built into a launch command once they're on disk.
 - [Bundled Modules](bundled-modules.md) — the catalogue of shipped manifests under
