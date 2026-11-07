@@ -10,7 +10,7 @@ Games are configured through a data-driven **extension/module** system rather th
 hard-coded launch logic. Start with `superdoc/architecture/overview.md` to navigate the
 code.
 
-<!-- superdoc:start v2 -->
+<!-- superdoc:start v4 -->
 ## Docs: read before you touch, update after you change
 
 Full discipline — what to read, when to update, how to record the *why* — lives in the
