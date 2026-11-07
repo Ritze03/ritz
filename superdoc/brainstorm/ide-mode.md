@@ -6,6 +6,7 @@ work)
 (model: Opus, high effort) · **Lenses:** (1) Navigation / Information Architecture / UX,
 (2) Layout & egui panel architecture, (3) State model, editing lifecycle & maintainability —
 overlapping, not siloed.
+**Status:** Partially implemented (S1-S5 shipped; S6 "IDE settings" pane not built)
 
 ## The user's original proposal (verbatim)
 
@@ -148,7 +149,7 @@ something, go back and paste it." A snippet-clipboard alternative was proposed b
 ### Scratch layer — how the preview resolves
 
 All three agents independently converged on the same mechanism, because the codebase already
-has the exact precedent: `preset_as_fake_game` (gui.rs:4778) builds an in-memory `GameConfig`
+has the exact precedent: `preset_as_fake_game` builds an in-memory `GameConfig`
 and hands it to the resolver as the game layer. The preview reuses this verbatim:
 
 - `preview_config: GameConfig`, seeded **empty**, is *not* a new scope in the four-layer
@@ -243,61 +244,68 @@ renames in the scratch preview."
 
 ## Code findings
 
-### Confirmed (file:line)
+**STALE: pre-S1 snapshot.** These findings describe the code before S1-S5 (for example
+`NavSel::ModuleEditor`, since deleted by S4b). Kept as the record of what motivated the stages; do
+not read them as the current code. See "Applied" below for what shipped.
 
-- `set_current` (gui.rs:3704-3706) and `unset_current` (gui.rs:3773-3775) both open with
+### Confirmed (file:symbol)
+
+- `set_current` and `unset_current` both open with
   `self.cur_specs.get(self.selected_ext)` and route `NavSel::ModuleEditor(_)` into the **Game**
-  arm → `self.game_config.set_value` (gui.rs:3717, 3787). **Additional finding:**
+  arm → `self.game_config.set_value`. **Additional finding:**
   `NavSel::GeneralSettings` sits in the same arm, so General Settings edits also write to
   `game_config` — a second latent bug, distinct from the ModuleEditor one.
-- **`poll_detect` (gui.rs:3760) writes `self.game_config` directly, bypassing `set_current`
+- **`poll_detect` writes `self.game_config` directly, bypassing `set_current`
   entirely** — window-class detection performed while in IDE mode would persist straight to the
   real game config.
-- `preset_as_fake_game` (gui.rs:4778) — exact precedent for the scratch-layer approach.
-- `remap_one_scope` (config.rs:514) — private, pure over `&mut AuthorsMap`, trivially made
+- `preset_as_fake_game` — exact precedent for the scratch-layer approach.
+- `remap_one_scope` — private, pure over `&mut AuthorsMap`, trivially made
   `pub`.
-- Draft→preview splice at gui.rs:1376-1381 uses `position(|s| s.id() == draft.id)`.
-- `render_field`'s fixed 260px label reserve (gui.rs:3294, twin at 5425).
-- `text_buffers.clear()` fires on nav actions at gui.rs:4393, 4400, 4409, 4475, 4772.
-  `text_buffers` is keyed `spec.id()::var` with **no scope tag** (gui.rs:3670), unlike
-  `multi_edit`, which IS scope-tagged (3343, 3437) — the fix must **add the tag**, not just skip
+- Draft→preview splice in `gui.rs` uses `position(|s| s.id() == draft.id)`.
+- `render_field`'s fixed 260px label reserve (in `gui.rs`, with a twin elsewhere in the file).
+- `text_buffers.clear()` fires on nav actions in `gui.rs`.
+  `text_buffers` is keyed `spec.id()::var` with **no scope tag**, unlike
+  `multi_edit`, which IS scope-tagged — the fix must **add the tag**, not just skip
   the clear.
-- `ComboBox::from_id_salt(&field.variable)` (gui.rs:3624) is salted by variable ONLY; explicit
-  `egui::Id::new(("text_edit", &key))` at gui.rs:3672. **There is no `ui.push_id` anywhere in
+- `ComboBox::from_id_salt(&field.variable)` is salted by variable ONLY; explicit
+  `egui::Id::new(("text_edit", &key))` in `gui.rs`. **There is no `ui.push_id` anywhere in
   gui.rs** — nothing namespaces anything today.
-- `name_collides` (gui.rs:415-427) compares only against on-disk specs; all three call sites
-  pass `self.all_specs` (953, 972, 1782).
-- `perform_fork` (gui.rs:1019) sources `self.all_specs` — disk, not draft.
-- The 743px clamp is copy-pasted at exactly three sites: gui.rs:1556, 2072, 3810.
-- `editor_return` (212), `editor_exit_target` (404), nav-away draft drop (1279-1283),
-  `flush_config_writes_if_clean` (1219), `pending_config_write` (199),
-  `config_autosave_held` (396) all hang off `NavSel::ModuleEditor` and become dead when it's
-  deleted — **plus four unit tests die with them** (gui.rs:5621, 5722-5736, 5809).
+- `name_collides` compares only against on-disk specs; all three call sites
+  pass `self.all_specs`.
+- `perform_fork` sources `self.all_specs` — disk, not draft.
+- The 743px clamp is copy-pasted at exactly three sites in `gui.rs`.
+- `editor_return`, `editor_exit_target`, nav-away draft drop,
+  `flush_config_writes_if_clean`, `pending_config_write`,
+  `config_autosave_held` all hang off `NavSel::ModuleEditor` and become dead when it's
+  deleted — **plus four unit tests die with them**.
 
 ### Refuted — recorded so nobody re-derives them
 
-- **`apply_tri` (gui.rs:3542) does NOT contain the `cur_specs[selected_ext]` lookup**; it's a
+- **`apply_tri` does NOT contain the `cur_specs[selected_ext]` lookup**; it's a
   pure dispatcher. But it forwards to both writers, so it needed a pass-through `spec`
   parameter of its own: the lookup **deletion** lands in two functions (`set_current`,
   `unset_current`), but the **signature change** touches three (those two plus `apply_tri`).
-- **The splice does NOT silently no-op for a renamed draft.** `snapshot()` (gui.rs:271-275)
+- **The splice does NOT silently no-op for a renamed draft.** `snapshot()`
   clones `ext` and folds in `sections`, while identity edits are deliberately held in
-  `PendingIdentity` OUTSIDE the snapshot (gui.rs:245-249) — so `snapshot().id() == draft.id`
+  `PendingIdentity` OUTSIDE the snapshot — so `snapshot().id() == draft.id`
   always holds today. **An `origin_id` field is NOT needed** unless identity handling changes
   later.
-- **The "~1080px minimum window width" concern is moot.** gui.rs:114 already enforces
+- **The "~1080px minimum window width" concern is moot.** `gui.rs` already enforces
   `.with_min_inner_size([1200.0, 650.0])`.
 - **The launch-band-nested-in-preview-column option was mis-costed as expensive; it is not.**
   It's the pattern the codebase already uses twice —
-  `TopBottomPanel::bottom(…).show_inside(…)` nested in a side panel (gui.rs:1343 `group_toggle`
-  inside `ext_list`; gui.rs:4173 `nav_settings` inside `nav`). Cost is **low**. Readability
+  `TopBottomPanel::bottom(…).show_inside(…)` nested in a side panel (`group_toggle`
+  inside `ext_list`; `nav_settings` inside `nav`). Cost is **low**. Readability
   mitigation instead: the preview column is resizable up to 900px, and `command_job` +
-  `ScrollArea` already handle wrapping (gui.rs:1466-1469); recommend a horizontal-scroll
+  `ScrollArea` already handle wrapping; recommend a horizontal-scroll
   fallback below ~450px rather than imposing a width floor.
 
 ---
 
 ## Open items (ranked, unresolved — do not invent answers)
+
+**STALE: pre-S1 snapshot.** Most of these were resolved by S1-S5 (see "Applied"); the
+"IDE settings" band item stays open because S6 was not built.
 
 - **MEDIUM** — `name_collides` needs a concrete cross-draft rule: the check must union on-disk
   identities (minus each draft's own manifest) with every *other* open draft's pending identity.
@@ -311,12 +319,12 @@ renames in the scratch preview."
 - **MEDIUM** — the reserved-but-empty "IDE settings" band under the editor will look broken in
   the first version; leave it unallocated until there's content, or fill it with the read-only
   notice / validation errors instead of shipping visible dead space.
-- **MEDIUM** — four unit tests (gui.rs:5621, 5722-5736, 5809) must be deleted or rewritten when
+- **MEDIUM** — four unit tests must be deleted or rewritten when
   `NavSel::ModuleEditor` goes.
 - **LOW** — `superdoc/features/settings-gui.md` "Layout: four panels per frame" (~:43-64) and the
   preview footer note (~:397) go stale the moment IDE mode lands and must be updated in the same
   commit, per project doc discipline.
-- **LOW** — the "Previewing against: `{game}`" string (gui.rs:1431) contradicts round-1 answer 4
+- **LOW** — the "Previewing against: `{game}`" string contradicts round-1 answer 4
   ("resolves against nothing by default") and must be removed.
 - **RESOLVED (S1).** The interlock-deletion argument (removing `config_autosave_held` etc.)
   holds only if **no** path in IDE mode writes a real scope — and `poll_detect` used to. This was
@@ -334,14 +342,14 @@ renames in the scratch preview."
   That failure mode has since been **fixed**, and the item is genuinely resolved, but on
   different, stronger reasoning:
   - `poll_detect` routes through `set_scoped` (commit `95104df`).
-  - `Detect` now snapshots the `NavSel` it started under (the `nav: NavSel` field, gui.rs:553);
-    `cancel_stale_detect` (gui.rs:3823) clears a pending detection whenever live `nav_sel` no
-    longer matches that snapshot. It is called right after the nav panel renders (gui.rs:1319)
-    and again at the top of `poll_detect` (gui.rs:3833), before its `Waiting` early-return.
-  - `d.nav` is snapshotted inside `start_detect` (gui.rs:3791), whose only caller is
-    `render_value_editor` (gui.rs:3672), which is itself only called from `render_field`
-    (gui.rs:3312) — and the module-editor rendering path that calls `render_field` is gated off
-    under `NavSel::GeneralSettings` (gui.rs:1321). So a surviving detection can never carry
+  - `Detect` now snapshots the `NavSel` it started under (the `nav: NavSel` field, gui.rs);
+    `cancel_stale_detect` clears a pending detection whenever live `nav_sel` no
+    longer matches that snapshot. It is called right after the nav panel renders
+    and again at the top of `poll_detect`, before its `Waiting` early-return.
+  - `d.nav` is snapshotted inside `start_detect`, whose only caller is
+    `render_value_editor`, which is itself only called from `render_field`
+    — and the module-editor rendering path that calls `render_field` is gated off
+    under `NavSel::GeneralSettings`. So a surviving detection can never carry
     `nav == GeneralSettings`.
   - Therefore every module write in `gui.rs` provably goes through `set_scoped`/`unset_scoped`,
     and the `GeneralSettings` no-op arm is genuinely unreachable rather than aspirationally so.
@@ -759,10 +767,10 @@ corrections to *this* plan are recorded here.
 - **S1 — Writer identity fix.** Remove the `cur_specs[self.selected_ext]` lookup from
   `set_current`/`unset_current`; take the identity as a parameter from the call site, which
   already has `spec` in scope. Two more copies of the same lookup, unmentioned above, turned up
-  in the `multi_string` renderers — `render_multi_string_field` (gui.rs:3326) and
-  `render_env_pair_field` (gui.rs:3420) — and were removed the same way. Five functions touched
+  in the `multi_string` renderers — `render_multi_string_field` and
+  `render_env_pair_field` — and were removed the same way. Five functions touched
   in total: two lookups deleted from the named writers, two more from these renderers, and a
-  pass-through `spec` parameter added to `apply_tri` (gui.rs:3542), the dispatcher both writers
+  pass-through `spec` parameter added to `apply_tri`, the dispatcher both writers
   sit behind. Fix the `GeneralSettings`-writes-to-`game_config` arm. Route `poll_detect` through
   the same writer. Ships alone, zero behaviour change, unblocks everything interactive that
   follows.
@@ -772,7 +780,7 @@ corrections to *this* plan are recorded here.
 - **S3 — IDE shell, read-only preview.** Add `Mode { Config, Ide }` and the boxed three-button
   nav category. In IDE mode: drop `ext_list`, tree into the `nav` column, editor in Central,
   preview as `SidePanel::right` (resizable), launch band as a nested
-  `TopBottomPanel::bottom` inside the preview panel reusing the gui.rs:1343 / 4173 pattern.
+  `TopBottomPanel::bottom` inside the preview panel reusing the same pattern.
   Preview renders WYSIWYG but **non-interactive**; legend dropped. Single draft still (no
   multi-draft yet).
 - **S4 — Multi-draft.** `drafts: IndexMap`, per-row dirty dots via a separate glyph column
@@ -785,10 +793,10 @@ corrections to *this* plan are recorded here.
   here and nowhere earlier.**
 - **S5 — Interactive preview.** `preview_config: GameConfig` seeded empty, resolved via
   `resolve(specs, Some(&preview_config), None, None)`. `WriteTarget { Scope, Preview }`. Add an
-  `"ide"` arm to **four** sites, not two: the two `scope_tag` matches (gui.rs:3334, gui.rs:3427)
-  AND `set_scoped` (gui.rs:3706) and `unset_scoped` (gui.rs:3739) — S1 split the old inline
+  `"ide"` arm to **four** sites, not two: the two `scope_tag` matches
+  AND `set_scoped` and `unset_scoped` — S1 split the old inline
   unset-path match into `unset_scoped` as a twin of `set_scoped`, so both now need the arm. Also
-  scope-tag the `text_buffers` keys (3670). Make `remap_one_scope` `pub` and call it in
+  scope-tag the `text_buffers` keys. Make `remap_one_scope` `pub` and call it in
   `perform_rename`. Remove the "Previewing against:" string. **Depends on S1 and S4.**
 - **S6 — Polish.** Game dropdown with "None" default+topmost. IDE settings pane below the
   editor. Read-only banner refinements.

@@ -19,7 +19,8 @@ either to `exec` directly or to print for inspection.
 - *Why:* the parser **wraps, don't dissects** — `SteamCommand.raw` is kept verbatim and
   never rewritten token-by-token. Splitting is only used to *derive* metadata (appid,
   name), never to reconstruct the command; this is deliberate so a runtime-chain shape
-  ritz doesn't recognize still launches correctly, it just can't be dissected.
+  ritz doesn't recognize still launches correctly, it just can't be dissected. The
+  `SteamLinuxRuntime` container in the chain is therefore never stripped.
 - The resolved extension set (`crates/ritz-app/src/context.rs:AppContext::resolve_game`
   → `crates/ritz-app/src/context.rs:ResolvedGame`) is turned into a launch plan via
   `crates/ritz-app/src/context.rs:ResolvedGame::build_launch`, which calls
@@ -31,7 +32,8 @@ either to `exec` directly or to print for inspection.
   `[ENV_VARS] [WRAPPERS] [GAME_ENV_VARS] [GAME_LAUNCH_COMMAND] [GAME_LAUNCH_ARGS]`.
   Each block is built independently and merged into `LaunchCommand`'s fields by
   `crates/ritz-core/src/builder.rs:build`:
-  - **`ENV_VARS`** → `LaunchCommand.env_vars`, via
+  - **`ENV_VARS`** (`crates/ritz-core/src/schema.rs:Extension.env_vars`, a list of
+    `EnvVarSpec`) → `LaunchCommand.env_vars`, via
     `crates/ritz-core/src/builder.rs:build_env_block`. Applies to the whole chain (the
     child process environment) — every extension's `Requires`-gated `Builder` entries
     (`set`/`append`/`unset`) accumulate per variable name, in extension order, through
@@ -40,10 +42,10 @@ either to `exec` directly or to print for inspection.
     `crates/ritz-core/src/builder.rs:build_wrappers`. Each wrapper renders its
     `CommandSyntax` template (`{OPTIONS}` filled from its own `Builder` entries),
     tokenizes with `shlex`, then all wrappers are sorted by `(priority, extension
-    order)` — lower priority number sorts first, i.e. closer to `%command%`
-    (`crates/ritz-core/src/builder.rs:build_wrappers` sort call). E.g. gamemoderun
-    (priority 50) ends up left of gamescope (priority 100):
-    `gamemoderun gamescope -- %command%`.
+    order)` — lower priority number sorts first, i.e. further left / outermost
+    (`crates/ritz-core/src/builder.rs:build_wrappers` sort call). E.g. gamescope
+    (priority 100) ends up left of gamemoderun (priority 200):
+    `gamescope … -- gamemoderun %command%`.
   - **`GAME_ENV_VARS`** → `LaunchCommand.game_env_vars`, same accumulation logic as
     `ENV_VARS` via `build_env_block`, but scoped to only the game process.
   - **`%command%`** → `LaunchCommand.game_command`, copied verbatim from
@@ -54,7 +56,9 @@ either to `exec` directly or to print for inspection.
     command.
 - *Why this order:* ENV_VARS come first because they must be visible to every process in
   the chain including the wrappers themselves (e.g. a wrapper reading `DXVK_HUD` at
-  startup). WRAPPERS sit between the chain env and the game so they can intercept the
+  startup, or gamescope reading a renderer-selection variable before it launches the game);
+  `GAME_ENV_VARS` is the same mechanism scoped to the game only, injected after the
+  wrapper's `--`. WRAPPERS sit between the chain env and the game so they can intercept the
   process (gamescope re-execs the game inside a nested compositor, gamemoderun just
   wraps the exec) — *Why wrappers wrap `%command%` rather than the reverse:* Steam
   already owns everything left of `%command%` (steam-launch-wrapper, reaper, the Steam
@@ -91,7 +95,7 @@ either to `exec` directly or to print for inspection.
 
 `crates/ritz-core/src/builder.rs:build` runs one more step after the four blocks above
 are assembled and before `LaunchCommand` is returned: a `match input.spec.backend.as_deref()`
-(~L196) over every active extension's `Backend` value, expanding the three list-backed
+over every active extension's `Backend` value, expanding the three list-backed
 values into the blocks they belong to:
 
 - `Backend: "custom-env"` — that extension's `env` list variable (a `multi_string`,
@@ -101,7 +105,7 @@ values into the blocks they belong to:
 - `Backend: "custom-args"` — its `args` list variable expands into `GAME_LAUNCH_ARGS`.
 
 For the two env cases, each non-empty line is split on the **first** `=` into
-`NAME=VALUE` (`crates/ritz-core/src/builder.rs:apply_list_env`, ~L166) and inserted as a
+`NAME=VALUE` (`crates/ritz-core/src/builder.rs:apply_list_env`) and inserted as a
 `Set`; a line with no `=` or an empty name is skipped, so a name can never contain a
 newline. For `custom-args`, each non-empty line is pushed **verbatim** as one launch
 arg — no `shlex`/word-splitting, so a value containing spaces stays one argument, unlike
@@ -135,7 +139,7 @@ handlers (`lsfg-vk`) this is *not* one of, and
 
 ## Related links
 
-- `superdoc/features/extension-system.md` — how `ENV_VARS`, `WRAPPERS`, `GAME_ENV_VARS`, and
+- [extension-system.md](extension-system.md) — how `ENV_VARS`, `WRAPPERS`, `GAME_ENV_VARS`, and
   `GAME_LAUNCH_ARGS` blocks are declared per extension and resolved/gated by `Requires`
   and variables before reaching the builder.
-- `superdoc/architecture/overview.md` — where this fits in the overall data flow.
+- [overview.md](../architecture/overview.md) — where this fits in the overall data flow.

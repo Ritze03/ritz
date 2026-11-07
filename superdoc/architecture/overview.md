@@ -24,10 +24,11 @@ The workspace is two crates:
   loop, the settings GUI, the splash, process supervision, shell hooks, runtime
   backends, and embedded-resource export (`crates/ritz-app/src/main.rs`).
 
-*GUI toolkit version:* `eframe`/`egui` **0.33** (bumped from 0.29 on 2026-07-20).
-**0.33 is a deliberate ceiling, not the latest release** — eframe 0.34+ requires rustc
-1.92 and this project builds on 1.90, so 0.34/0.35 are hard-blocked until the toolchain
-moves. See [STYLING-GUIDE.md](../ui/STYLING-GUIDE.md) for the two rendering changes the
+*GUI toolkit version:* `eframe`/`egui` **0.33** (bumped from 0.29 on 2026-07-20; `Cargo.lock`
+pins 0.33.x). **0.33 is a deliberate ceiling, not the latest release.** The recorded reason
+was that eframe 0.34+ needed a newer rustc than the project's toolchain at the time
+(*unverified today:* `Cargo.toml` sets no `rust-version`, so recheck before treating it as
+a hard block). See [STYLING-GUIDE.md](../ui/STYLING-GUIDE.md) for the two rendering changes the
 0.31 step introduced (`Rounding` → `CornerRadius`, explicit `StrokeKind`), and
 [settings-gui.md](../features/settings-gui.md)'s close-guard section for why the upgrade
 did **not** fix the Wayland close-request bug (issue #40) and must not be re-attempted
@@ -119,6 +120,10 @@ behaviour. The escape hatch for logic JSON can't express is a named
 | `crates/ritz-app/src/resources.rs` | Embedded assets; `bootstrap` copies them into the config dir on startup. |
 | `crates/ritz-app/src/theme.rs` | "Graphite" theme tokens + egui style — single source of colour truth. |
 | `crates/ritz-app/src/icon_center.rs` | `IconCenterCache` — measured ink-box centering for icon glyphs (`Galley::mesh_bounds`), so icon rows don't read ragged. |
+| `crates/ritz-app/src/fonts.rs` | `install` — registers the bundled Geist Mono / Geist / Nerd Font faces with egui; callable at runtime to switch the mono/proportional UI font. |
+| `crates/ritz-app/src/image.rs` | `load_logo_texture` — decodes a PNG into an egui texture with a premultiplied box-downsample; shared by the manager and the splash. |
+| `crates/ritz-app/src/notify.rs` | `send` — best-effort desktop notifications via `notify-send`; exports the app logo to the config dir once so it can be the icon. |
+| `crates/ritz-app/build.rs` | Emits `cargo:rerun-if-changed` on `resources/`, because `include_dir!` embeds it but cargo cannot see that dependency. |
 | `crates/ritz-core/src/schema.rs` | The `Extension` manifest schema: fields, builders, env/wrapper/arg specs. |
 | `crates/ritz-core/src/extension.rs` | Discovery, loading, validation, dir-merge (`discover`, `load_all`, `validate`). |
 | `crates/ritz-core/src/condition.rs` | The `Requires` grammar parser + evaluator (`parse`, `eval_opt`). |
@@ -127,6 +132,12 @@ behaviour. The escape hatch for logic JSON can't express is a named
 | `crates/ritz-core/src/builder.rs` | `LaunchCommand` assembly from resolved extensions (`build`). |
 | `crates/ritz-core/src/config.rs` | On-disk config: `GameConfig`, `Preset`, `GeneralConfig`, `Paths`. |
 | `crates/ritz-core/src/steam.rs` | `SteamCommand::parse` — the `%command%` parser. |
+| `crates/ritz-core/src/lsfg_toml.rs` | Pure read-modify-write transform for lsfg-vk's `conf.toml` (`apply`, `set_multiplier`); no IO, used by the LSFG-VK backend. |
+| `crates/ritz-core/src/error.rs` | `RitzError` (`thiserror`: condition parse, invalid extension, io, json) and the crate `Result` alias. |
+| `crates/ritz-core/src/lib.rs` | Crate root: declares the modules and re-exports `Result` / `RitzError`; the doc comment states the "no egui, no threads" rule. |
+| `install.sh` | ritz-get spec v1 installer (build + symlink into `$HOME/.local/bin`). See [installation.md](../features/installation.md). |
+| `ritz.desktop` | Desktop entry (`Exec=ritz`) that opens the settings GUI from an application menu. |
+| `docs/` | The static project website (HTML/CSS plus screenshots) served via GitHub Pages; user-facing, separate from this agent-facing `superdoc/`. |
 
 ## Documentation map
 
@@ -146,6 +157,7 @@ Where to read about X. Every capability has its own page:
 | The modules shipped out of the box | [features/bundled-modules.md](../features/bundled-modules.md) |
 | Stateful Rust handler behind LSFG-VK | [features/runtime-backends.md](../features/runtime-backends.md) |
 | Embedded assets and the first-run copy into the config dir | [features/resource-export.md](../features/resource-export.md) |
+| Building, installing, updating and removing ritz (`install.sh`) | [features/installation.md](../features/installation.md) |
 
 ## Where to look for X
 
@@ -181,6 +193,9 @@ Task-oriented cheat-sheet for touching the code:
 - **Change colours / theme tokens** — `crates/ritz-app/src/theme.rs`; never hard-code hex
   at call sites. See [ui/STYLING-GUIDE.md](../ui/STYLING-GUIDE.md).
 - **Change config file locations** — `crates/ritz-core/src/config.rs:Paths`.
+- **Change how ritz is built, installed or removed** — `install.sh` (only its
+  per-program section; the plumbing below is ritz-get's). See
+  [installation.md](../features/installation.md).
 - **Change what ships embedded or how it's exported on first run** —
   `crates/ritz-app/src/resources.rs:bootstrap`. See
   [resource-export.md](../features/resource-export.md).

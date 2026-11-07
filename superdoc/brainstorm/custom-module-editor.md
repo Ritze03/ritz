@@ -3,6 +3,7 @@
 **Date:** 2026-07-18 · **Branch:** `feat/custom-module-editor`
 **Session:** teamlead brainstorm, 5 agents × 3 rounds + 1 assurance round + 1 verify
 (model: Opus, high effort) · **Verdict: GO.**
+**Status:** Implemented
 
 Lenses (each ranging over the whole topic): schema/migration · editor-UX · autosave &
 loader-safety · escape-hatch/uncap · sequencing & tripwires.
@@ -22,7 +23,7 @@ Kept deliberately approachable ("doesn't have to be too complicated").
 - **Output order is not list position.** Cross-module env folds alphabetically by module name;
   wrapper nesting is the `Priority` integer (lower = outermost). So drag-to-reorder across
   modules would mislead — reorder is meaningful *within* a module's block list and via Priority.
-- **Loader is fragile.** `extension.rs:discover` uses `?` (~L63) so one bad manifest aborts
+- **Loader is fragile.** `extension.rs:discover` uses `?` so one bad manifest aborts
   loading the whole extensions dir; every save must pass `validate()` or the module silently
   vanishes. This is why the autosave/save design is load-bearing.
 - **`multi_string` resolves to ONE scalar** (`entries.join("\n")`); the builder has no
@@ -42,7 +43,7 @@ Kept deliberately approachable ("doesn't have to be too complicated").
   `{ Parse{path,reason}, Dup{author,name,paths} }` + `Display` → one banner line.
 - Extract `write_atomic(path, bytes)` in **ritz-core** (`config.rs`): temp `.tmp` **suffix**
   (append to OsString, not `with_extension`) + `fs::rename`; no fsync (match `resources.rs`
-  precedent). Route both `config.rs:write_json` (currently bare `fs::write` ~L397) and the new
+  precedent). Route both `config.rs:write_json` (currently bare `fs::write`) and the new
   manifest writer through it.
 - Duplicate-module detection lives in `load_all` **post-merge**: group the merged set by
   `(author,name)` **Version-blind**; groups > 1 → `Dup` into the warnings vec → UI banner
@@ -54,7 +55,7 @@ Kept deliberately approachable ("doesn't have to be too complicated").
 - New `NavSel::ModuleEditor(id)` render mode in the existing nav/main-panel split (NOT a floating
   window). Renders meta/sections/fields/builders/wrappers read-only + the live-preview skeleton.
   Proves parse→display round-trips with zero write risk. Audit every exhaustive
-  `match self.nav_sel` (e.g. `scope_tag` ~L976, `current_scope_value` ~L1054) and add an arm.
+  `match self.nav_sel` (e.g. `scope_tag`, `current_scope_value`) and add an arm.
 
 **Phase 2 — Edit existing + live preview + explicit Save** (first real release)
 - Mutate an already-valid manifest in memory; persist ONLY on an explicit **Save button**
@@ -114,11 +115,9 @@ Kept deliberately approachable ("doesn't have to be too complicated").
 - `backend` is a bare string — **no enum/registry** to touch. Full-switch manifests must
   **delete** the old `ENV_VARS`/`GAME_ENV_VARS`/`GAME_LAUNCH_ARGS` arrays (else double-emit).
   Net effect: deletes ~250 lines of numbered-slot GUI + the static entries → **net-negative LOC**.
-- **Two-game migration** (hand-edit, own config): `games/244210.json` → PulseAudio
-  `latency_msec: 100`, `games/2483190.json` → `latency_msec: 80`; delete the orphaned
-  `env_1_*` / `Custom Env` blocks in the same edit. (Grep-confirmed: only these two hold any
-  custom-env config — no global/profile.) Configs already backed up to
-  `~/.config/ritz.backup-2026-07-18`.
+- **Migration:** a one-time hand migration of the maintainer's own live config (a
+  PulseAudio latency override), with a backup taken; delete the orphaned `env_1_*` /
+  `Custom Env` blocks in the same edit. No global/profile config held any custom-env values.
 
 The `builder.rs` pre-pass is launch-critical with zero editor dependency — may land as its own
 commit right after Phase 0; keeping it in Phase 4 is also fine.

@@ -56,7 +56,10 @@ page is the "what does each shipped module do" reference.
   `Builder` composition needed since none of them combine into a single variable.
 - **Gamescope** — One of the modules that emits a `WRAPPERS` entry instead of (or in
   addition to) `ENV_VARS`; its `CommandSyntax` (`gamescope {OPTIONS} --`) wraps the game
-  command, with `Priority: 100` controlling wrapper ordering.
+  command, with `Priority: 100` controlling wrapper ordering. Its `Backend` UI field is an
+  unrelated per-field selector for gamescope's own backend (`auto` / `drm` / `sdl` /
+  `wayland` / `headless` / `openvr`), not the extension-level `Backend` key described under
+  [runtime-backends.md](runtime-backends.md).
 - **Misc** — A grab-bag of Steam-runtime env clears, SDL/XKB overrides, and a `gamemoderun`
   wrapper (`Priority: 200`) for feral GameMode.
 - **MangoHud** — A single `enabled` toggle emitting a bare `mangohud` wrapper
@@ -98,7 +101,9 @@ page is the "what does each shipped module do" reference.
   than the generic env/wrapper builder. See [runtime-backends.md](runtime-backends.md)
   for how that backend is implemented and wired to the manifest's `Variable` values.
 - **No bundled module uses `RequiresDesktop`** any more. The extension-level gate
-  itself (`Extension.requires_desktop`, filtered in `AppContext::load`) is still a
+  itself (`Extension.requires_desktop`, filtered in
+  `crates/ritz-app/src/context.rs:load_extensions`, called by `AppContext::load` and the
+  GUI hot-reload) is still a
   supported feature for user modules — see [extension-system.md](extension-system.md).
 
 ## Removed modules
@@ -122,26 +127,17 @@ is outside git, so this is the only durable trace that they happened. Newest fir
 Phase 4 of the custom-module editor work (see
 [Custom Module Editor](../brainstorm/custom-module-editor.md)) retired the old
 fixed-slot Custom-Env/Custom-Args scheme in favor of the uncapped `multi_string`-backed
-modules described above. Once the new manifests shipped, a one-time migration was
-**applied on 2026-07-18** to the user's live `~/.config/ritz`:
+modules described above. On 2026-07-18 the maintainer's own live config was migrated once
+by hand (a backup was taken first), and the stale exported `custom-env`/`custom-args`
+copies under the user extensions directory were deleted so the new list-backed manifests
+would re-export on next launch. *Why:* resource bootstrap exports with `overwrite=false`,
+so a stale file at that path would otherwise silently persist instead of being replaced by
+the new manifest. Anyone with old numbered-slot configs (`arg_1`.., `env_N_name`) needs the
+same two steps: convert the values to the new list variables and delete the stale exported
+manifests.
 
-- Games `244210` and `2483190` — the old Custom-Env `env_1_name`/`env_1_value` slot pair
-  was migrated to `Ritze/PulseAudio/latency_msec` = `100` (game `244210`) and `= 80`
-  (game `2483190`).
-- Games `730` and `240` — old `arg_1`..`arg_N` slot keys were converted to a single
-  `Ritze/"Game Launch Args"/args` JSON list.
-- Stale exported copies of `custom-env`/`custom-args` were deleted from
-  `~/.config/ritz/extensions/built-in/` so the new list-backed manifests would
-  re-export on next launch (resource bootstrap exports with `overwrite=false`, so a
-  stale file at that path would otherwise silently persist instead of being replaced by
-  the new manifest).
-- A backup of the pre-migration config tree was taken at
-  `~/.config/ritz.backup-2026-07-18`.
-
-*Why recorded here:* this was a one-time user-config migration outside version control
-— nothing in the repo tracks `~/.config/ritz` — so this note is the only durable record
-that the migration ran, what it touched, and where the backup lives, for anyone later
-wondering "what happened to the numbered slots?".
+*Why recorded here:* the live config directory is outside version control, so this note is
+the only durable record of what happened to the numbered slots.
 
 ## Related links
 

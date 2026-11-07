@@ -16,124 +16,72 @@ appending. This file stays in context for the whole session.
 
 ## Terms
 
-- **Extension / module** — a JSON file describing one unit of launch-time
-  functionality (e.g. Gamescope, AMD, LSFG-VK). The two words are used
-  interchangeably in the README and UI. Deserializes to
-  `crates/ritz-core/src/schema.rs:Extension`; ships bundled under
-  `resources/extensions/default/` and `resources/extensions/built-in/`, or drops in
-  by the user under `~/.config/ritz/extensions/`.
+- **Extension / module** — a JSON file declaring one unit of launch-time functionality
+  (e.g. Gamescope, LSFG-VK); the two words are interchangeable. Schema:
+  `crates/ritz-core/src/schema.rs:Extension`. See `superdoc/features/extension-system.md`.
 
 - **UI field** — one configurable control an extension exposes in the settings GUI
-  (toggle, selection, integer, float, string, multi_string). Defined by
-  `crates/ritz-core/src/schema.rs:UiField`; grouped into named sections in an
-  extension's `"UI"` map (`crates/ritz-core/src/schema.rs:Extension.ui`), rendered in
-  declared order.
+  (`crates/ritz-core/src/schema.rs:UiField`), grouped in the `UI` map's named sections.
+  See `superdoc/features/extension-system.md`.
 
-- **`ENV_VARS`** — the extension JSON block listing environment variables applied to
-  the whole launch chain (wrapper + game). Maps to
-  `crates/ritz-core/src/schema.rs:Extension.env_vars`, a list of
-  `crates/ritz-core/src/schema.rs:EnvVarSpec`. See also `GAME_ENV_VARS`, which applies
-  only to the game process. *Why the split:* wrappers like gamescope need some vars
-  (e.g. renderer selection) before they even launch the game, so `ENV_VARS` reaches the
-  whole chain while `GAME_ENV_VARS` is injected only after the wrapper's `--`
-  (README.md, "How it works").
+- **`ENV_VARS`** — the extension JSON block of env vars applied to the whole launch chain
+  (wrapper + game); `GAME_ENV_VARS` reaches only the game.
+  See `superdoc/features/launch-command-assembly.md`.
 
-- **Builder** — the list of steps (`Builder` array) that computes a single
-  `ENV_VARS`/`WRAPPERS`/`GAME_ENV_VARS`/`GAME_LAUNCH_ARGS` entry's final value, one step
-  per condition/value pair. Env-var builders use
-  `crates/ritz-core/src/schema.rs:EnvBuilderEntry` (each step has its own `EnvOp` and
-  optional `Requires`); wrapper builders use
-  `crates/ritz-core/src/schema.rs:WrapperBuilderEntry`, which is always an implicit
-  "add" op.
+- **Builder** — the `Builder` array of steps (one per condition/value pair) that computes
+  one `ENV_VARS`/`WRAPPERS`/`GAME_ENV_VARS`/`GAME_LAUNCH_ARGS` entry's value.
+  See `superdoc/features/extension-system.md`.
 
-- **`EnvOp` (set/append/unset)** — the operation a single `Builder` step performs on an
-  env var: `Set` replaces the value, `Append` joins onto the existing value (using the
-  step's `Separator`, default none), `Unset` clears it. Defined at
-  `crates/ritz-core/src/schema.rs:EnvOp`.
+- **`EnvOp` (set/append/unset)** — what one env `Builder` step does to a variable: replace,
+  join (with `Separator`, default `,`), or clear (`crates/ritz-core/src/schema.rs:EnvOp`).
+  See `superdoc/features/extension-system.md`.
 
-- **`Requires` condition grammar** — the boolean expression language used everywhere a
-  field, builder step, wrapper, or arg needs to be gated on other variables' values.
-  Grammar: `expr := and ("OR" and)*`, `and := atom ("AND" atom)*`,
-  `atom := "!" atom | IDENT` — precedence `! > AND > OR`, no parentheses, empty string
-  = always true. Parser and evaluator live in
-  `crates/ritz-core/src/condition.rs:parse` /
-  `crates/ritz-core/src/condition.rs:eval_opt`. A bare identifier can reference a
-  `global:`-prefixed variable to gate on the global build-phase scope; `UiField`'s own
-  `Requires` rejects `global:` references at load time
-  (`crates/ritz-core/src/schema.rs:UiField.requires`).
+- **`Requires` condition grammar** — the boolean gate language for fields, builder steps,
+  wrappers and args: `AND`, `OR`, `!`, no parentheses, empty = true
+  (`crates/ritz-core/src/condition.rs:parse`). See `superdoc/features/extension-system.md`.
 
-- **Scope (extension default / global / profile / game)** — the four-layer precedence
-  chain a variable's effective value resolves through, lowest to highest:
-  **extension default → global → profile → game**. Higher scopes win; unset at a scope
-  means "inherit from the layer below" (README.md, "Scopes & colors";
-  `crates/ritz-core/src/config.rs` module doc, "present/null/absent" convention).
-  Storage: global lives in `global.json`
-  (`crates/ritz-core/src/config.rs:Paths.global_config`), profile in
-  `profiles/<name>.json` (`crates/ritz-core/src/config.rs:Paths.preset`), game in
-  `games/<appid>.json` (`crates/ritz-core/src/config.rs:Paths.game`).
+- **Scope (extension default / global / profile / game)** — the four-layer precedence chain
+  a variable resolves through, lowest to highest; unset means inherit from the layer below.
+  See `superdoc/features/scoped-config.md`.
 
-- **Profile** — a reusable, named bundle of module settings that can be assigned to
-  one or more games (README.md, "Profiles"). On disk it's a
-  `crates/ritz-core/src/config.rs:Preset` (the JSON key is `"Name"`, the file is
-  `profiles/<name>.json`); a profile may itself have a `Parent` profile forming an
-  extra inheritance layer below it
-  (`crates/ritz-core/src/config.rs:Preset.parent`).
+- **Profile** — a reusable named bundle of module settings assignable to games; on disk a
+  `Preset` in `profiles/<name>.json`, optionally with a `Parent`.
+  See `superdoc/features/scoped-config.md`.
 
-- **"Global Profile" (UI label for the global scope)** — as of 2026-07-19, the settings
-  GUI's nav tree and edit-context banner display the **global** scope layer (see Scope,
-  above) under the label "Global Profile" instead of its old label "Global Settings"
-  (`superdoc/brainstorm/ide-mode.md`, decision 9 — naming consistency with "Profiles" in the
-  nav, since it's still the base layer under everything). **This is a pure UI label —
-  do not read it as the Profile term defined above.** The global scope is not, and does
-  not become, a `crates/ritz-core/src/config.rs:Preset`: it has no `Parent`, is not
-  assignable to a game, is not one of the reusable named bundles under `profiles/`, and
-  is not stored at `profiles/global.json` — it stays exactly what the Scope entry
-  describes, stored at `global.json`
-  (`crates/ritz-core/src/config.rs:Paths.global_config`). The `NavSel::GlobalSettings`
-  enum variant, its field name, and the on-disk filename are all unchanged by this
-  rename — only the string rendered on screen changed
-  (`crates/ritz-app/src/gui.rs`, the nav tree row and the "Editing Global Profile —
-  applies to all games" banner).
+- **"Global Profile" (UI label for the global scope)** — the nav/banner label for the global
+  scope. A pure UI label, **not a Profile**: no `Parent`, not assignable, stored at
+  `global.json`. See `superdoc/features/settings-gui.md`, "Navigation panel".
 
-- **Backend** — an extension's optional route to a built-in Rust runtime handler
-  (rather than pure JSON-declared env/wrapper/arg blocks), named in the extension's
-  `"Backend"` field (`crates/ritz-core/src/schema.rs:Extension.backend`), e.g.
-  `"lsfg-vk"`, `"custom-env"`, `"custom-args"` — see
-  `resources/extensions/built-in/lsfg-vk/lsfg-vk.json`. Also used, unrelated, as a
-  per-field option value inside the Gamescope module (`resources/extensions/default/gamescope.json`,
-  the "Backend" UI field selecting gamescope's own SDL/wayland backend) — the two uses
-  are independent; context (extension-level JSON key vs. a `Selection` field's name)
-  disambiguates them.
+- **Backend** — two unrelated uses: an extension's `"Backend"` key routing to a built-in
+  Rust handler (`lsfg-vk`, `custom-env`, ...), and Gamescope's per-field "Backend" selector
+  for gamescope's own backend. See `superdoc/features/runtime-backends.md`.
 
-- **Wrapper vs env var vs launch arg** — the three ways a module can affect the launch
-  command, corresponding to three of the five assembly blocks
-  (README.md, "How it works", `crates/ritz-core/src/schema.rs`):
-  - **wrapper** (`WRAPPERS` / `crates/ritz-core/src/schema.rs:WrapperSpec`) — a command
-    prepended left of `%command%` (e.g. `gamescope … --`), ordered by `Priority`
-    (lower = further left).
-  - **env var** (`ENV_VARS`/`GAME_ENV_VARS` /
-    `crates/ritz-core/src/schema.rs:EnvVarSpec`) — a variable set in the child
-    process environment, chain-wide or game-only.
-  - **launch arg** (`GAME_LAUNCH_ARGS` / `crates/ritz-core/src/schema.rs:ArgSpec`) — a
-    bare argument appended after `%command%`.
+- **Wrapper vs env var vs launch arg** — the three ways a module affects the launch
+  command: a command left of `%command%`, an env var (chain-wide or game-only), or an arg
+  after it. See `superdoc/features/launch-command-assembly.md`.
 
-- **Splash** — the on-screen countdown GUI shown before every launch once a game's
-  identity is set, giving a window to open settings before the game starts
-  (README.md, "splash screen on every launch"). Its timeout is configured by
-  `crates/ritz-core/src/config.rs:GeneralConfig.splash_timeout_secs` (per-game override
-  via `crates/ritz-core/src/config.rs:GeneralOverrides.splash_timeout_secs`).
+- **Splash** — the countdown window before every launch once a game's identity is set,
+  giving time to open settings (`splash_timeout_secs`).
+  See `superdoc/features/splash-and-new-game-wizard.md`.
 
-- **`%command%` (the Steam launch token)** — Steam's placeholder for the game's actual
-  launch command, substituted into a game's Steam launch options
-  (e.g. `ritz %command%`). Ritz preserves it verbatim as one of the five assembly
-  blocks — `[ENV_VARS] [WRAPPERS] [GAME_ENV_VARS] %command% [GAME_LAUNCH_ARGS]`
-  (README.md, "How it works") — never stripping the `SteamLinuxRuntime` container it
-  wraps.
+- **`%command%` (the Steam launch token)** — Steam's placeholder for the game's real launch
+  command (`ritz %command%`); ritz keeps it verbatim between the env/wrapper and arg blocks.
+  See `superdoc/features/launch-command-assembly.md`.
 
-- **`RequiresDesktop` gate** — an extension-level (not field-level) gate restricting
-  the whole extension to a named desktop session, matched against
-  `$XDG_CURRENT_DESKTOP` (e.g. `"Hyprland"`); omitted means available everywhere.
-  Field: `crates/ritz-core/src/schema.rs:Extension.requires_desktop`. Filtered at
-  load time in `AppContext::load`. Example: `"RequiresDesktop": "Hyprland"` makes the
-  module load only inside a Hyprland session. No bundled module uses it today; it stays
-  available for user modules.
+- **`RequiresDesktop` gate** — an extension-level gate limiting a module to a named
+  `$XDG_CURRENT_DESKTOP`, filtered in `crates/ritz-app/src/context.rs:load_extensions`.
+  See `superdoc/features/extension-system.md`.
+
+- **IDE mode vs Config mode** — the two top-level GUI modes
+  (`crates/ritz-app/src/gui.rs:Mode`): Config edits scope values; IDE is the module-authoring
+  workbench, never persisted. See `superdoc/features/settings-gui.md`.
+
+- **Provenance** — which scope a resolved value came from
+  (`crates/ritz-core/src/resolve.rs:Provenance`); drives the GUI's inheritance colours.
+  See `superdoc/features/scoped-config.md`.
+
+- **Preset** — the code and on-disk type name (`crates/ritz-core/src/config.rs:Preset`) of a
+  Profile; the same struct also stores `global.json`. See `superdoc/features/scoped-config.md`.
+
+- **Draft** — an open, editable copy of a module manifest in IDE mode (`GuiApp::drafts`),
+  kept until saved or discarded. See `superdoc/features/settings-gui.md`, "Multi-draft".

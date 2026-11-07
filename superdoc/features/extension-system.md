@@ -7,6 +7,12 @@ the final environment variables, wrapper chain, and game arguments. This is the 
 that turns "the user ticked HDR and set an FPS cap" into
 `DXVK_HDR=1 DXVK_CONFIG='dxvk.maxFrameRate = 60' gamescope -f -- %command%`.
 
+*Extension* and *module* are interchangeable: the README and the UI use both words for the
+same thing. Bundled manifests ship under `resources/extensions/default/` and
+`resources/extensions/built-in/` (see [bundled-modules.md](bundled-modules.md)); a user
+adds their own under `~/.config/ritz/extensions/` (see
+[resource-export.md](resource-export.md)).
+
 ## How it works
 
 The pipeline has three stages: **parse → resolve → build**.
@@ -34,7 +40,9 @@ A module contributes to five ordered blocks (see
 
 ### 2. Resolve — fields into variable values
 
-Every UI field (`crates/ritz-core/src/schema.rs:UiField`) owns a `Variable` name.
+Every UI field (`crates/ritz-core/src/schema.rs:UiField`) — one configurable control the
+extension exposes in the settings GUI — owns a `Variable` name. The `UI` map groups fields
+into named sections, rendered in declared order.
 `crates/ritz-core/src/resolve.rs:resolve` walks all applicable extensions and resolves
 each field's effective value across four layers, lowest → highest priority:
 **extension `Default` ← global preset ← preset ← game override**
@@ -93,8 +101,11 @@ every one gated by `Requires`.
 **Requires is a grammar, not a flag.** `crates/ritz-core/src/condition.rs:parse` parses
 a small boolean expression — identifiers joined by `AND` / `OR`, `!` / `NOT` for
 negation, precedence `! > AND > OR`, no parentheses
-(`crates/ritz-core/src/condition.rs:Expr`). An empty or absent `Requires` means "always
-true" (`crates/ritz-core/src/condition.rs:eval_opt`). *Why a grammar and not a single
+(`crates/ritz-core/src/condition.rs:Expr`); grammar `expr := and ("OR" and)*`,
+`and := atom ("AND" atom)*`, `atom := "!" atom | IDENT`. An empty or absent `Requires` means
+"always true" (`crates/ritz-core/src/condition.rs:eval_opt`). A bare identifier may be a
+`global:`-prefixed name to gate on the global build-phase scope, but a `UiField`'s own
+`Requires` rejects `global:` references at load time (see *Scope resolution* above). *Why a grammar and not a single
 boolean:* real gates are conditional on combinations — "FSR upscaling AND not native
 resolution", "gpl OR tear_free set" — and expressing those inline in the JSON is far
 cheaper than a builder entry per combination. Gating is checked at three nesting levels:
@@ -133,11 +144,17 @@ doesn't appear in the string rather than emitting an empty fragment. Values are 
 through `crates/ritz-core/src/variables.rs:VarStore::interpolate` first, replacing
 `{var}` with its resolved value (`{{`/`}}` escape to literal braces, unknown names → empty).
 
+**Builder.** A *builder* is the list of steps (`Builder` array) that computes one
+`ENV_VARS` / `WRAPPERS` / `GAME_ENV_VARS` / `GAME_LAUNCH_ARGS` entry's final value, one step
+per condition/value pair. Env-var steps are `EnvBuilderEntry` (each with its own `EnvOp` and
+optional `Requires`); wrapper steps are `crates/ritz-core/src/schema.rs:WrapperBuilderEntry`,
+which is always an implicit add (a `Type` key in the JSON is accepted but ignored).
+
 **Wrappers.** `crates/ritz-core/src/builder.rs:build_wrappers` fills each wrapper's
 `{OPTIONS}` placeholder from its enabled builder entries, interpolates, then shell-splits
 via `shlex`. Wrappers are sorted by `Priority` (lower = further left / outermost),
 extension order breaking ties. *Why priority ordering:* wrappers nest
-(`gamemoderun gamescope -- %command%`), and the outer/inner order is semantic, not
+(`gamescope … -- gamemoderun %command%`), and the outer/inner order is semantic, not
 declaration order — a gamescope module and a gamemode module must compose correctly
 regardless of which one loaded first.
 
@@ -164,8 +181,10 @@ merged.
 Optional top-level keys gate *whether a module loads at all*: `AppIds` restricts it to
 specific Steam AppIds (`crates/ritz-core/src/schema.rs:Extension::applies_to`), and
 `RequiresDesktop` restricts it to a named `$XDG_CURRENT_DESKTOP` (e.g.
-`"RequiresDesktop": "Hyprland"`). No bundled module uses this gate today; it remains
-available to user modules.
+`"RequiresDesktop": "Hyprland"`; extension-level, not field-level). It is filtered at load
+time in `crates/ritz-app/src/context.rs:load_extensions`, which `AppContext::load` and the
+GUI hot-reload both call; the field is `crates/ritz-core/src/schema.rs:Extension.requires_desktop`.
+No bundled module uses this gate today; it remains available to user modules.
 
 ## Options
 
@@ -185,11 +204,12 @@ Top-level JSON keys of one module file:
 | `Hooks` | Lifecycle scripts (`PreLaunch`, `PostSpawn`, `OnGameReady`, `PostExit`). |
 | `ScriptBuilders` | Script that emits a block's entries dynamically at build time. |
 
-Field `Type` values: `toggle`, `selection`, `integer`, `float`, `string`,
-`multi_string` (`crates/ritz-core/src/schema.rs:FieldType`).
+Field `Type` values (the UI field types): `toggle`, `selection`, `integer`, `float`,
+`string`, `multi_string` (`crates/ritz-core/src/schema.rs:FieldType`).
 
 `EnvBuilderEntry` keys: `Type` (`set` / `append` / `unset`), `Value`, `Requires`,
-`Separator` (append only, default `,`).
+`Separator` (append only; `crates/ritz-core/src/builder.rs:build_env_block` falls back to
+`,` when it is absent, so there is no "no separator" default).
 
 ### Worked example — `resources/extensions/default/dxvk.json`
 

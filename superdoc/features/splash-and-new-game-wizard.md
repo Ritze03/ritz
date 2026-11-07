@@ -43,8 +43,10 @@ their own subprocess.
 - Fixed 560×410 window, non-resizable. Renders `splash.rs:launch_view`: the
   nodding logo, `Launching <name>`, `AppID <appid>`, the resolved profile
   (`splash.rs:profile_label`), and a large countdown (`{secs:.1}s`) that ticks
-  down from `splash_timeout_secs` (per-game override, else the global default —
-  see [Scoped Config](scoped-config.md)).
+  down from `splash_timeout_secs` — the global default is
+  `crates/ritz-core/src/config.rs:GeneralConfig.splash_timeout_secs`, a game overrides it via
+  `crates/ritz-core/src/config.rs:GeneralOverrides.splash_timeout_secs` (see
+  [Scoped Config](scoped-config.md)).
 - Controls, always active: **Q** or **Esc** → cancel, **W** or **Enter** →
   launch now, **E** → edit config. The same three actions are also clickable
   buttons in the bottom row (`splash.rs:qwe_button_row`,

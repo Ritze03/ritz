@@ -25,7 +25,8 @@ launch. Its return value (the game's exit code) is propagated all the way out to
 - **Build the launch command** via `crates/ritz-app/src/context.rs:ResolvedGame::build_launch`.
 - **Backend pre-launch** — each active backend
   (`crates/ritz-app/src/backends/mod.rs:active`) gets `Backend::pre_launch` and
-  may inject game-only env (e.g. plugin setup, monitor rules).
+  may inject game-only env (LSFG-VK writes its tool's config file and sets
+  `LSFG_PROCESS`).
 - **ScriptBuilders** — `crates/ritz-app/src/hooks.rs:apply_script_builders`
   injects dynamic block content (extra env vars, wrappers, args) into the command.
 - **`PreLaunch` hooks**, then **spawn** the child with the resolved program, args
@@ -38,8 +39,11 @@ launch. Its return value (the game's exit code) is propagated all the way out to
 *Why:* hook and backend-callback errors are logged and swallowed, never
 propagated — a misbehaving extension or a failed cleanup must not abort or crash
 the game the user is trying to play. Cleanup (`post_exit`) runs on every exit path
-so a backend that installed system state (a loaded Hyprland plugin, a monitor
-override) always gets a chance to undo it.
+so a backend that installed state outside the game process always gets a chance to
+undo it. Today the only backend, LSFG-VK, does not use the slot: `LsfgBackend` keeps the
+trait's default no-op `crates/ritz-app/src/backends/mod.rs:Backend::post_exit`, so its
+ritz-owned entry stays in the lsfg-vk config file after exit and the next launch's
+`pre_launch` rewrites it.
 
 ### The supervise loop
 

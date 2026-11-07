@@ -63,8 +63,7 @@ rest of the app can treat them as ordinary files on disk.
   the atomic path.
 - **Overwriting still requires the user's explicit, confirmed consent.** Re-export is
   reachable only through `ConfirmAction::ReExportResources`, wired to the danger-styled
-  "Re-Export Modules and Plugins" button (`crates/ritz-app/src/gui.rs`, around line
-  1816) behind a confirmation modal (`crates/ritz-app/src/gui.rs:render_confirm_dialog`)
+  "Re-Export Modules and Plugins" button (in `crates/ritz-app/src/gui.rs:GuiApp::render_general_settings_panel`) behind a confirmation modal (`crates/ritz-app/src/gui.rs:render_confirm_dialog`)
   that warns local edits will be lost. *Why gate it behind confirmation:* the same
   operation that fixes a corrupted or outdated shipped manifest is destructive to any
   user customization of that same file — there's no way to distinguish the two cases
@@ -76,7 +75,7 @@ rest of the app can treat them as ordinary files on disk.
   `bootstrap` automatically before extensions are loaded, so the config directory
   always has every shipped module present, without touching anything a user
   already customized.
-- **Settings → Maintenance Actions** (`crates/ritz-app/src/gui.rs`, around line 1800)
+- **Settings → Maintenance Actions** (`crates/ritz-app/src/gui.rs:GuiApp::render_general_settings_panel`)
   exposes two destructive, confirmed actions:
   - **Re-Export Modules and Plugins** — re-runs export with `overwrite = true`, restoring
     every shipped extension manifest to its bundled state, then calls

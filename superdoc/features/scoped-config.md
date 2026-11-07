@@ -10,14 +10,14 @@ The precedence order is fixed in `crates/ritz-core/src/resolve.rs:Provenance` an
 
 | Priority | Scope | Stored in | `Provenance` |
 | --- | --- | --- | --- |
-| 4 (highest) | **Game** | `games/<appid>.json` | `Provenance::Game` |
-| 3 | **Profile** | `profiles/<name>.json` (a `Preset`) | `Provenance::Preset` |
-| 2 | **Global** | `global.json` (a `Preset`) | `Provenance::Global` |
+| 4 (highest) | **Game** | `games/<appid>.json` (`crates/ritz-core/src/config.rs:Paths::game`) | `Provenance::Game` |
+| 3 | **Profile** | `profiles/<name>.json` (a `Preset`; `crates/ritz-core/src/config.rs:Paths::preset`) | `Provenance::Preset` |
+| 2 | **Global** | `global.json` (the same `Preset` struct is reused; `crates/ritz-core/src/config.rs:Paths::global_config`) — not a named profile, see the "Global Profile" label note in [settings-gui.md](settings-gui.md) | `Provenance::Global` |
 | 1 (lowest) | **Extension default** | the field's `Default` in the extension schema | `Provenance::Default` |
 
 `resolve_one` walks `game → preset → global → default`, taking the first `Some` value; if none has a stored value it falls back to the field's `Default`. `crates/ritz-core/src/resolve.rs:resolve` runs this for every field of every extension and returns a `Resolution` the launch builder and the GUI both read.
 
-*Why "profile" and "preset" are the same thing:* the on-disk type is `crates/ritz-core/src/config.rs:Preset` and the code says `preset`, but the UI, the config directory (`profiles/`), and this doc call it **profile**. Same object — treat the words as synonyms.
+*Why "profile" and "preset" are the same thing:* the on-disk type is `crates/ritz-core/src/config.rs:Preset` and the code says `preset`, but the UI, the config directory (`profiles/`), and this doc call it **profile**. Same object — treat the words as synonyms. A profile is a reusable, named bundle of module settings assignable to one or more games; its file's JSON key for the display name is `"Name"`.
 
 ### The profile layer is itself a chain
 
@@ -33,7 +33,7 @@ Storage convention (documented at the top of `crates/ritz-core/src/config.rs`), 
 
 *Why the null-vs-absent distinction:* deleting a key means "inherit", but sometimes a game needs to force a knob **off** that global or a profile turned on. A stored `null` is that override — `crates/ritz-core/src/resolve.rs:resolve_one` reads it as `Provenance::Game` (or whichever layer holds it) but `enabled = false`, so it beats the inherited-on value without erasing the chain (test `null_disables_inherited`).
 
-Writes and resets go through the scope-appropriate methods, dispatched by the active `NavSel` in `crates/ritz-app/src/gui.rs:set_raw_var` / `crates/ritz-app/src/gui.rs:unset_raw_var`:
+Writes and resets go through the scope-appropriate methods, dispatched by the active `NavSel` in `crates/ritz-app/src/gui.rs:GuiApp::set_scoped` / `crates/ritz-app/src/gui.rs:GuiApp::unset_scoped` — the single nav-to-store map for writes and resets (`set_current` / `unset_current` wrap them for a field of a spec):
 
 - Override a field: `Preset::set_value` (global + profile) or `crates/ritz-core/src/config.rs:GameConfig::set_value`.
 - Reset-to-inherit: `crates/ritz-core/src/config.rs:GameConfig::unset_value`, which removes the key **and prunes now-empty author/ext maps** (test `unset_prunes_empty_maps`) so a reset leaves no stale scaffolding behind.
@@ -52,7 +52,7 @@ Because stored config keys on `Author → Name → var` only (Version is dropped
 
 *Why it must be asked then and never later:* the instant the manifest is rewritten, the old Author / Name / variable strings exist nowhere — the manifest carries only the new ones, and the `old → new` mapping lived only in the staged `PendingIdentity`, which the rename consumes. Nothing records the old names, so `migrate_renamed_module`'s `from` argument becomes unrecoverable. A later "migrate now?" command could not be expressed, never mind executed. The dialog says so.
 
-*What declining leaves:* the values stay under the old keys in every scope file, unreachable from the renamed module but **not deleted** — nothing on the rename path removes them, and renaming back exactly reaches them again, since the keys are plain strings and `remap_all_scopes` is symmetric. **`crate::gui::GuiApp::config_cleanup` does reap them**, however: it removes every `(author, name, variable)` no loaded module declares, and post-rename no module declares those. Both facts are in the dialog text; see `superdoc/features/settings-gui.md` for the wording and the reasoning behind it.
+*What declining leaves:* the values stay under the old keys in every scope file, unreachable from the renamed module but **not deleted** — nothing on the rename path removes them, and renaming back exactly reaches them again, since the keys are plain strings and `remap_all_scopes` is symmetric. **`crate::gui::GuiApp::config_cleanup` does reap them**, however: it removes every `(author, name, variable)` no loaded module declares, and post-rename no module declares those. Both facts are in the dialog text; see [settings-gui.md](settings-gui.md) for the wording and the reasoning behind it.
 
 *Why a per-var safe prune instead of dropping the whole source entry:* an in-place field rename is `from == to` with only `rename` set — nuking the source entry would delete the just-written destination, so the prune removes only the renamed-away old names and never the clobber-skipped ones.
 
@@ -117,7 +117,7 @@ When the effective value is inherited from a profile, its depth in the parent ch
 - **`Numbers`** — a numeric badge (1, 2, …) for the depth, in `COL_PROFILE`.
 - **`ArrowsOnly`** — plain inheritance arrows, no depth encoding.
 
-The depth is computed from the profile's `Parent` links in `render_field` (`crates/ritz-app/src/gui.rs`, `preset_depth` around line 657) and in the nav tree (`profile_parents`, around line 2046: direct parent = 1, grandparent = 2, …).
+The depth is computed from the profile's `Parent` links where `crates/ritz-app/src/gui.rs:GuiApp::render_field` is called (a per-row depth passed in as `render_field`'s `preset_depth` parameter, rendered via `profile_depth_color`) and, separately, in the nav tree (direct parent = 1, grandparent = 2, …).
 
 ## Export on startup: missing-only, never overwrite
 

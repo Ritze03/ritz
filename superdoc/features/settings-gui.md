@@ -590,6 +590,20 @@ the band swap on `Mode`.
   slot 1–10, via `crate::gui::GuiApp::assign_pin`) and **Games**. `+ Add profile` /
   `+ Add game` switch the bottom band into a create-name form
   (`GuiApp::creating_profile` / `GuiApp::creating_game`).
+- **"Global Profile" is a pure UI label for the global scope, not a Profile.** Since
+  2026-07-19 the nav tree row and the edit-context banner ("Editing Global Profile —
+  applies to all games") show the global scope layer (see
+  [scoped-config.md](scoped-config.md)) under "Global Profile" instead of the old
+  "Global Settings". *Why:* decision 9 in
+  [ide-mode.md](../brainstorm/ide-mode.md) — naming consistency with "Profiles" in the nav,
+  since it is still the base layer under everything. Do **not** read it as the Profile
+  term (a reusable named bundle, on disk `profiles/<name>.json`): the global scope has no
+  `Parent` chain, is not assignable to a game, is not one of the bundles under
+  `profiles/`, and is not stored at `profiles/global.json` — it stays at `global.json`
+  (`crates/ritz-core/src/config.rs:Paths.global_config`; the same `Preset` struct is
+  reused to read and write that file, which does not make it a Profile). The
+  `NavSel::GlobalSettings` variant, its field name and the filename are unchanged by the
+  rename; only the string rendered on screen changed.
   Selecting anything in the tree drops those half-finished states through the single
   `GuiApp::reset_nav_transients` helper (2026-07-19, issue #14), which clears
   `creating_profile`, `duplicating_preset`, `creating_game` and `text_buffers`. *Why one
@@ -800,7 +814,7 @@ scope color from [scoped-config.md](scoped-config.md#provenance-display)):
 | --- | --- | --- |
 | `Selection` | `egui::ComboBox` | Manually placed in an explicit `Rect` rather than laid out normally — *Why:* egui's `ComboBox` button draws a few px taller/lower than the space it reserves, so normal layout mis-centers it in the fixed-height row; `render_value_editor` computes the centered rect itself. |
 | `Integer` / `Float` | `crates/ritz-app/src/gui.rs:scope_slider` | Custom-painted track + `DragValue` spinner, not `egui::Slider` — gives the scope-colored fill/handle and a fixed-width spinner that doesn't grow when the user starts typing a longer number. |
-| `String` | `egui::TextEdit::singleline` | The `window_class` field additionally gets a **Detect** button (see below). Buffered per-field in `GuiApp::text_buffers`, re-synced from the resolved value only while the widget isn't focused — *Why:* without that guard, switching profiles mid-frame (nav action applied before `resolve_for_editing` reruns) would show a stale value that persists until the next click, per the inline comment at `crates/ritz-app/src/gui.rs:1193`. |
+| `String` | `egui::TextEdit::singleline` | The `window_class` field additionally gets a **Detect** button (see below). Buffered per-field in `GuiApp::text_buffers`, re-synced from the resolved value only while the widget isn't focused — *Why:* without that guard, switching profiles mid-frame (nav action applied before `resolve_for_editing` reruns) would show a stale value that persists until the next click, per the inline comment in the `String` arm of `crate::gui::GuiApp::render_value_editor`. |
 | `Toggle` | (none here) | Rendered entirely by the checkbox in `render_field`; no separate value widget. |
 | `MultiString` | (none here) | Rendered entirely by `render_multi_string_field`. |
 
@@ -2219,11 +2233,11 @@ reason issue #39 leaves the palette alone.
 
 **Why the dead-field half is suppressed for backend / hook / script modules**
 (`crate::gui::has_opaque_var_consumer`). Measured against the bundled set: with no
-suppression, that half fires on **six of thirteen** bundled manifests — `custom-args`,
-`custom-env`, `custom-game-env`, `hypr-monctl` (since removed), `lsfg-vk` and `scripts`. Every one is a
+suppression, that half fires on **five of fourteen** bundled manifests — `custom-args`,
+`custom-env`, `custom-game-env`, `lsfg-vk` and `scripts` (a sixth, `hypr-monctl`, has since been removed). Every one is a
 false positive, and they share a cause: their fields are consumed by a **Rust backend
 handler**, a **hook script**, or a **`ScriptBuilders` script** — none of which the walk can
-see, because none is expressed in the manifest. A lint wrong about half the project's own
+see, because none is expressed in the manifest. A lint wrong about a third of the project's own
 modules is worse than no lint, so a module carrying any of those three opaque consumers is
 exempt from the dead-field half entirely. The undeclared-reference half stays on for them:
 an opaque consumer explains a field with no *reader*, but nothing explains a `Requires`

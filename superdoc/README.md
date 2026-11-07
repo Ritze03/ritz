@@ -11,7 +11,7 @@ sections below to find the doc you need.
 ## features/ — what the launcher does
 
 - [Extension System](features/extension-system.md) — the module/builder engine extensions plug into.
-- [Scoped Config](features/scoped-config.md) — four-layer config inheritance (global/desktop/module/game).
+- [Scoped Config](features/scoped-config.md) — four-layer config inheritance (extension default / global / profile / game).
 - [Settings GUI](features/settings-gui.md) — the settings window and how it renders module config.
 - [Splash & New-Game Wizard](features/splash-and-new-game-wizard.md) — launch splash screen and new-game flow.
 - [Process Supervisor](features/process-supervisor.md) — game process lifecycle management.
@@ -20,15 +20,16 @@ sections below to find the doc you need.
 - [Bundled Modules](features/bundled-modules.md) — reference for modules shipped with Ritz.
 - [Runtime Backends](features/runtime-backends.md) — the LSFG-VK `Backend`-trait handler (the list-backed `custom-env`/`custom-game-env`/`custom-args` `Backend` values are a builder pre-pass, documented in Launch Command Assembly instead).
 - [Resource Export](features/resource-export.md) — exporting embedded resources (bundled extension manifests).
+- [Installation](features/installation.md) — `install.sh` (ritz-get spec v1): build, symlink into `$HOME/.local/bin`, update, remove.
 
 ## ui/ — interface conventions
 
 - [Styling Guide](ui/STYLING-GUIDE.md) — egui styling conventions and reusable helpers.
 
-## brainstorm/ — design plans & decision logs
+## brainstorm/ — design records & decision logs
 
-- [Custom Module Editor](brainstorm/custom-module-editor.md) — design plan and decision log for the GUI custom-module editor feature (branch `feat/custom-module-editor`).
-- [IDE Mode](brainstorm/ide-mode.md) — design plan for the three-column module authoring mode (module tree + editor + live WYSIWYG preview), with staged rollout S1–S6.
+- [Custom Module Editor](brainstorm/custom-module-editor.md) — design record and decision log for the GUI custom-module editor (implemented; branch `feat/custom-module-editor`).
+- [IDE Mode](brainstorm/ide-mode.md) — design record for the three-column module authoring mode (module tree + editor + live WYSIWYG preview); stages S1–S5 shipped, S6 (IDE settings pane) not built.
 
 ## claude-instructions/ — mandatory rules for agents
 
