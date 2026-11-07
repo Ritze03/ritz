@@ -1,7 +1,7 @@
 # Runtime Backends — the stateful handler behind the LSFG-VK module
 
 `Extension.Backend` (`crates/ritz-core/src/schema.rs:Extension.backend`) currently has
-four meaningful values, and they split into two unrelated mechanisms:
+four meaningful values, and they split into two unrelated mechanisms. (The word "Backend" is also, unrelated, the name of a per-field selector in the Gamescope module; see [bundled-modules.md](bundled-modules.md).)
 
 - **`lsfg-vk`** — a real runtime backend handler, a native Rust type implementing
   `crates/ritz-app/src/backends/mod.rs:Backend`. This page covers it.

@@ -54,7 +54,7 @@ rest of the app can treat them as ordinary files on disk.
   differs from the embedded contents, `export_dir` writes to a `.tmp` sibling
   (`dest.with_extension("tmp")`) then `std::fs::rename`s it over the real path, instead
   of truncating the existing file. *Why atomic writes:* this was introduced for the
-  bundled `hypr-monctl.so` plugin, which Hyprland `dlopen`'d and `mmap`'d live —
+  since-removed `hypr-monctl.so` plugin, which Hyprland `dlopen`'d and `mmap`'d live —
   truncating and rewriting the same inode would corrupt that mapping and crash the
   compositor. The temp-file-then-rename swaps the directory entry to a fresh inode and
   leaves whatever's already mapped untouched. It is kept as the safe default for every

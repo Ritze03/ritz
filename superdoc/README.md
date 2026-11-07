@@ -60,6 +60,9 @@ sections below to find the doc you need.
 - [IDE Mode](brainstorm/ide-mode.md) — design record for the three-column module authoring mode (module tree + editor + live WYSIWYG preview); stages S1–S5 shipped, S6 (IDE settings pane) not built.
   - [Findings and staging](brainstorm/ide-mode-findings-and-staging.md) — code findings, open items, staged plan S1–S6.
   - [Applied log](brainstorm/ide-mode-applied-log.md) — what shipped, stage by stage (index of the three log pages).
+    - [Issue #41 S4b](brainstorm/ide-mode-applied-issue41-s4b.md)
+    - [S4a / S5](brainstorm/ide-mode-applied-s4a-s5.md)
+    - [S3b](brainstorm/ide-mode-applied-s3b.md)
 
 ## claude-instructions/ — mandatory rules for agents
 

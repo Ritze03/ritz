@@ -52,7 +52,7 @@ it already was: re-enter IDE mode and Save/Discard it, or focus it and Close.
 rejected — it would have meant `select_nav_category`'s `GamesProfiles`/`GeneralSettings`
 arms start mutating `self.drafts` beyond the one entry each is documented to touch,
 directly re-opening the exact two `nav_category_drops_draft` guarantees issue #35 (see
-the entry above) went to some trouble to establish: `GeneralSettings` "keeps every
+[module-editor-unsaved-guards.md](../features/module-editor-unsaved-guards.md)) went to some trouble to establish: `GeneralSettings` "keeps every
 draft", and `GamesProfiles` "drops exactly one draft... and nothing else". Narrowing the
 *gate* instead of widening the *sweep* leaves both of those invariants, and every test
 that pins them, untouched.
