@@ -41,6 +41,19 @@ pub fn run(ctx: &AppContext, game: &ResolvedGame, steam: &SteamCommand) -> Resul
         .exec_plan()
         .context("no game command to launch (empty %command%)")?;
 
+    // Record the launch time for the games-list "Last Played" sort. Must stay
+    // before `supervise_loop` snapshots the game file's mtime, or this write
+    // would trigger a spurious live reload.
+    if let Ok(Some(mut gc)) = ctx.paths.load_game(&game.appid) {
+        gc.game.last_played = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs());
+        if let Err(e) = ctx.paths.save_game(&gc) {
+            eprintln!("ritz: could not record last-played time: {e:#}");
+        }
+    }
+
     // 4. PreLaunch hooks, then spawn.
     hooks::run_stage(Stage::PreLaunch, game, &exts);
 

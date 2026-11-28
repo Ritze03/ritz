@@ -63,25 +63,10 @@ impl AppContext {
         self.applicable(appid).iter().map(|e| e.spec.clone()).collect()
     }
 
-    /// Discover saved games as `(appid, name)` pairs.
+    /// Discover saved games as `(appid, name)` pairs, ordered by the
+    /// `GamesSorting` setting.
     pub fn list_games(&self) -> Vec<(String, String)> {
-        let mut games = Vec::new();
-        let Ok(entries) = std::fs::read_dir(self.paths.games_dir()) else {
-            return games;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            if let Ok(Some(gc)) = (|| -> Result<Option<GameConfig>> {
-                Ok(serde_json::from_str(&std::fs::read_to_string(&path)?).ok())
-            })() {
-                games.push((gc.game.appid, gc.game.name));
-            }
-        }
-        games.sort();
-        games
+        self.paths.list_games_sorted(self.general.games_sorting)
     }
 
     /// Resolve a game: load (or synthesize) its config + preset, resolve all

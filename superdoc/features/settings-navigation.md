@@ -79,6 +79,16 @@ The header's category tab bar (the first element of the panel) is documented in 
   slot 1–10, via `crate::gui::GuiApp::assign_pin`) and **Games**. `+ Add profile` /
   `+ Add game` switch the bottom band into a create-name form
   (`GuiApp::creating_profile` / `GuiApp::creating_game`).
+- **Games order** follows the `GamesSorting` app setting (see
+  [settings-window.md](settings-window.md)): *Last Played* (default) lists the most
+  recently launched game first, then never-played games alphabetically; *Alphabetically*
+  is case-insensitive by display name. `GuiApp::games` is kept in that order by
+  `GuiApp::refresh_games` (via `crates/ritz-core/src/config.rs:Paths::list_games_sorted`),
+  so the nav, the IDE preview-game selector and "first game" fallbacks all share it.
+  *Why a launch timestamp in the game file:* ritz records nothing else per game, and the
+  game file already holds the per-game identity (`GameMeta`), so
+  `GameMeta.last_played` (`LastPlayed`, unix seconds, optional) lives there; see
+  [process-supervisor.md](process-supervisor.md).
 - **"Global Profile" is a pure UI label for the global scope, not a Profile.** Since
   2026-07-19 the nav tree row and the edit-context banner ("Editing Global Profile —
   applies to all games") show the global scope layer (see

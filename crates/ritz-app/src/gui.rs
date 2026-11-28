@@ -12,7 +12,7 @@ use anyhow::Result;
 use egui::text::{LayoutJob, TextFormat};
 use egui::Color32;
 use ritz_core::condition;
-use ritz_core::config::{self as core_config, AuthorsMap, GameConfig, GeneralConfig, InheritanceDisplayMode, Paths, Preset};
+use ritz_core::config::{self as core_config, AuthorsMap, GameConfig, GamesSorting, GeneralConfig, InheritanceDisplayMode, Paths, Preset};
 use ritz_core::extension::{self as core_extension, ExtensionLoadError};
 use ritz_core::resolve::{self, Provenance, Resolution};
 use ritz_core::schema::{
@@ -8431,6 +8431,32 @@ impl GuiApp {
             if self.general_config.inheritance_display != prev { changed = true; }
         }
 
+        {
+            let prev = self.general_config.games_sorting;
+            settings_value_row(ui, "Games Sorting", "How the games are ordered in the nav.", |ui| {
+                egui::ComboBox::from_id_salt("games_sorting")
+                    .selected_text(match self.general_config.games_sorting {
+                        GamesSorting::LastPlayed => "Last Played",
+                        GamesSorting::Alphabetically => "Alphabetically",
+                    })
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        for (label, val) in [
+                            ("Last Played", GamesSorting::LastPlayed),
+                            ("Alphabetically", GamesSorting::Alphabetically),
+                        ] {
+                            if ui.selectable_label(self.general_config.games_sorting == val, label).clicked() {
+                                self.general_config.games_sorting = val;
+                            }
+                        }
+                    });
+            });
+            if self.general_config.games_sorting != prev {
+                changed = true;
+                self.refresh_games();
+            }
+        }
+
         let mut show_fi = self.general_config.show_field_inheritance;
         if settings_toggle_row(
             ui,
@@ -8590,22 +8616,7 @@ impl GuiApp {
     }
 
     fn refresh_games(&mut self) {
-        let mut games = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(self.paths.games_dir()) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                    continue;
-                }
-                if let Ok(s) = std::fs::read_to_string(&path) {
-                    if let Ok(gc) = serde_json::from_str::<GameConfig>(&s) {
-                        games.push((gc.game.appid, gc.game.name));
-                    }
-                }
-            }
-        }
-        games.sort();
-        self.games = games;
+        self.games = self.paths.list_games_sorted(self.general_config.games_sorting);
     }
 
     /// Re-point **every** stored reference to profile `old_name`: to `Some(new)`

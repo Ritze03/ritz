@@ -29,6 +29,11 @@ launch. Its return value (the game's exit code) is propagated all the way out to
   `LSFG_PROCESS`).
 - **ScriptBuilders** — `crates/ritz-app/src/hooks.rs:apply_script_builders`
   injects dynamic block content (extra env vars, wrappers, args) into the command.
+- **Record the launch time** — `GameMeta.last_played`
+  (`crates/ritz-core/src/config.rs:GameMeta`) is set to the current unix seconds and the
+  game file re-saved (only if the game file already exists). *Why before `supervise_loop`:*
+  the loop snapshots the game file's mtime at start, so a write after that would look
+  like a user edit and trigger a spurious live reload.
 - **`PreLaunch` hooks**, then **spawn** the child with the resolved program, args
   and env (`EnvAction::Set` / `EnvAction::Unset`).
 - **`PostSpawn` hooks** fire immediately after the child exists.

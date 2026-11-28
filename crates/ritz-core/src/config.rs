@@ -34,6 +34,16 @@ pub enum InheritanceDisplayMode {
     ArrowsOnly,
 }
 
+/// Order of the games list in the settings GUI's nav.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GamesSorting {
+    /// Most recently launched first; never-played games after, alphabetically.
+    #[default]
+    LastPlayed,
+    /// Case-insensitive by display name.
+    Alphabetically,
+}
+
 fn default_splash() -> u64 {
     3
 }
@@ -74,6 +84,9 @@ pub struct GeneralConfig {
     /// Tint or label fields in the module settings panel by chain depth.
     #[serde(rename = "ShowFieldInheritance", default = "default_true")]
     pub show_field_inheritance: bool,
+    /// Order of the games list in the nav.
+    #[serde(rename = "GamesSorting", default)]
+    pub games_sorting: GamesSorting,
 }
 
 impl Default for GeneralConfig {
@@ -88,6 +101,7 @@ impl Default for GeneralConfig {
             dynamic_preview: true,
             inheritance_display: InheritanceDisplayMode::Numbers,
             show_field_inheritance: true,
+            games_sorting: GamesSorting::default(),
         }
     }
 }
@@ -146,6 +160,23 @@ pub struct GameMeta {
     pub name: String,
     #[serde(rename = "AppId")]
     pub appid: String,
+    /// Unix seconds of the most recent launch (written by the supervisor).
+    #[serde(rename = "LastPlayed", default, skip_serializing_if = "Option::is_none")]
+    pub last_played: Option<u64>,
+}
+
+/// Sort `games` in place for the nav: see [`GamesSorting`]. Ties fall back to
+/// name, then appid, so the order is stable across refreshes.
+pub fn sort_games(games: &mut [GameMeta], mode: GamesSorting) {
+    games.sort_by(|a, b| {
+        let by_name = a.name.to_lowercase().cmp(&b.name.to_lowercase());
+        let by_played = match mode {
+            // `None < Some`, so reversed: newest first, never-played last.
+            GamesSorting::LastPlayed => b.last_played.cmp(&a.last_played),
+            GamesSorting::Alphabetically => std::cmp::Ordering::Equal,
+        };
+        by_played.then(by_name).then_with(|| a.appid.cmp(&b.appid))
+    });
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -180,6 +211,7 @@ impl GameConfig {
             game: GameMeta {
                 name: name.into(),
                 appid: appid.into(),
+                last_played: None,
             },
             config: GameBody::default(),
         }
@@ -349,6 +381,18 @@ impl Paths {
         }
         names.sort();
         names
+    }
+
+    /// Saved games as `(appid, name)`, ordered by `mode`.
+    pub fn list_games_sorted(&self, mode: GamesSorting) -> Vec<(String, String)> {
+        let mut metas: Vec<GameMeta> = self
+            .list_games()
+            .iter()
+            .filter_map(|id| read_json_opt::<GameConfig>(&self.game(id)).ok().flatten())
+            .map(|gc| gc.game)
+            .collect();
+        sort_games(&mut metas, mode);
+        metas.into_iter().map(|m| (m.appid, m.name)).collect()
     }
 
     /// Sorted list of game appids (stems of `*.json` in `games/`). Mirrors
@@ -762,6 +806,26 @@ mod tests {
                 "ren".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn sort_games_orders_by_mode() {
+        let g = |name: &str, lp: Option<u64>| GameMeta {
+            name: name.into(),
+            appid: name.into(),
+            last_played: lp,
+        };
+        let mut v = vec![
+            g("zeta", None),
+            g("Beta", Some(10)),
+            g("alpha", None),
+            g("Gamma", Some(20)),
+        ];
+        let names = |v: &[GameMeta]| v.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        sort_games(&mut v, GamesSorting::LastPlayed);
+        assert_eq!(names(&v), ["Gamma", "Beta", "alpha", "zeta"]);
+        sort_games(&mut v, GamesSorting::Alphabetically);
+        assert_eq!(names(&v), ["alpha", "Beta", "Gamma", "zeta"]);
     }
 
     #[test]
