@@ -43,6 +43,7 @@ sections below to find the doc you need.
   - [Preview lints](features/preview-lints.md) — `preview_lints` and `lossy_env_overwrites`.
 - [Splash & New-Game Wizard](features/splash-and-new-game-wizard.md) — launch splash screen and new-game flow.
 - [Process Supervisor](features/process-supervisor.md) — game process lifecycle management.
+  - [Session logs](features/session-logs.md) — per-launch game log files, retention, Open Logs and the live log window.
 - [Hooks & Scripts](features/hooks-and-scripts.md) — lifecycle hooks and user scripts.
 - [Launch Command Assembly](features/launch-command-assembly.md) — `%command%` and launch block assembly.
 - [Bundled Modules](features/bundled-modules.md) — reference for modules shipped with Ritz.

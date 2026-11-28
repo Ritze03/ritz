@@ -17,6 +17,7 @@ serde_json.workspace = true
 indexmap.workspace = true
 shlex.workspace = true
 dirs.workspace = true
+chrono.workspace = true
 nix.workspace = true
 signal-hook.workspace = true
 eframe = "0.33"

@@ -12,7 +12,8 @@ use anyhow::Result;
 use egui::text::{LayoutJob, TextFormat};
 use egui::Color32;
 use ritz_core::condition;
-use ritz_core::config::{self as core_config, AuthorsMap, GameConfig, GamesSorting, GeneralConfig, InheritanceDisplayMode, Paths, Preset};
+use ritz_core::config::{self as core_config, AuthorsMap, GameConfig, GamesSorting, GeneralConfig, InheritanceDisplayMode, LogRetention, Paths, Preset};
+use ritz_core::logs::{self, LiveSession};
 use ritz_core::extension::{self as core_extension, ExtensionLoadError};
 use ritz_core::resolve::{self, Provenance, Resolution};
 use ritz_core::schema::{
@@ -24,6 +25,7 @@ use serde_json::{json, Value};
 
 use crate::context::{self, chain_would_have_cycle, collect_parent_chain, collect_parent_presets, merge_modules, AppContext};
 use crate::icon_center::IconCenterCache;
+use crate::log_view::LogView;
 
 use crate::theme::{self, COL_GAME, COL_GLOBAL, COL_PROFILE, ICON_DIRTY, ICON_EDIT, ICON_INHERIT};
 
@@ -701,6 +703,13 @@ pub struct GuiApp {
     /// preview's scroll-area ids so a fresh open always starts at the top rather
     /// than restoring the offset of the previous one.
     inheritance_open_seq: u64,
+    /// Running game sessions found by the last scan of `logs/*/current*.log`
+    /// (see [`GuiApp::refresh_live_sessions`]); listed under "Running" in the nav.
+    live_sessions: Vec<LiveSession>,
+    /// When `live_sessions` was last refreshed; the scan runs about once a second.
+    live_scan_at: Option<Instant>,
+    /// The open live-log window, if any.
+    log_view: Option<LogView>,
     /// A field the main window should reveal: `(extension id, variable)`. Set by
     /// a click in the inheritance preview, consumed by
     /// [`GuiApp::render_module_settings_body`] once `cur_specs` has caught up with
@@ -1460,6 +1469,9 @@ impl GuiApp {
             module_dialog: None,
             inheritance_preview: InheritancePreview::Closed,
             inheritance_open_seq: 0,
+            live_sessions: Vec::new(),
+            live_scan_at: None,
+            log_view: None,
             pending_field_focus: None,
             focus_note: None,
             delete_module_purge: false,
@@ -3228,6 +3240,7 @@ impl GuiApp {
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::R)) {
             self.request_reload();
         }
+        self.refresh_live_sessions(ctx);
 
         // *Why there is no longer a frame-start draft-drop guard here (S4a):* it
         // used to destroy the open draft the instant `nav_sel` moved off the
@@ -3833,6 +3846,13 @@ impl GuiApp {
         self.render_module_dialog(ctx);
 
         self.render_inheritance_preview(ctx, &game_specs);
+
+        if let Some(view) = &mut self.log_view {
+            let live = self.live_sessions.iter().any(|s| s.session == view.path());
+            if !view.show(ctx, live) {
+                self.log_view = None;
+            }
+        }
 
         if self.poll_detect(ctx) {
             changed = true;
@@ -8457,6 +8477,31 @@ impl GuiApp {
             }
         }
 
+        {
+            let prev = self.general_config.log_retention;
+            settings_value_row(ui, "Log Retention", "How many session logs to keep per game.", |ui| {
+                egui::ComboBox::from_id_salt("log_retention")
+                    .selected_text(log_retention_label(self.general_config.log_retention))
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        for val in [
+                            LogRetention::Keep10,
+                            LogRetention::Keep20,
+                            LogRetention::Keep50,
+                            LogRetention::Keep100,
+                            LogRetention::Unlimited,
+                        ] {
+                            if ui.selectable_label(self.general_config.log_retention == val, log_retention_label(val)).clicked() {
+                                self.general_config.log_retention = val;
+                            }
+                        }
+                    });
+            });
+            if self.general_config.log_retention != prev {
+                changed = true;
+            }
+        }
+
         let mut show_fi = self.general_config.show_field_inheritance;
         if settings_toggle_row(
             ui,
@@ -9126,6 +9171,7 @@ impl GuiApp {
             SelectGame(String, String), // appid, name
             StartCreateProfile,
             StartCreateGame,
+            OpenRunning(usize), // index into `live_sessions`
         }
         let mut action: Option<NavAction> = None;
 
@@ -9138,6 +9184,20 @@ impl GuiApp {
         // "Games / Profiles" while the panel showed General Settings, and picking
         // any profile/game from the tree silently flipped the box's category. One
         // destination, one control.
+        // Running sessions (live `current*.log` found by `refresh_live_sessions`),
+        // one row per session, above everything else: clicking selects that game
+        // and opens its live log window. Absent when nothing is running.
+        if !self.live_sessions.is_empty() {
+            ui.label(theme::header_label("Running"));
+            for (i, s) in self.live_sessions.iter().enumerate() {
+                let name = self.game_display_name(&s.appid);
+                let label = egui::RichText::new(format!("\u{f04b}{sep}{name}")).color(theme::ACCENT);
+                if full_selectable(ui, false, label).on_hover_text("Open the live log").clicked() {
+                    action = Some(NavAction::OpenRunning(i));
+                }
+            }
+            ui.add_space(6.0);
+        }
         let is_global = self.nav_sel == NavSel::GlobalSettings;
         if full_selectable(ui, is_global, egui::RichText::new(format!("\u{f0ac}{sep}Global Profile")).color(COL_GLOBAL)).clicked() {
             action = Some(NavAction::SelectGlobal);
@@ -9319,6 +9379,15 @@ impl GuiApp {
             // than leave one, and `StartCreateProfile` in particular must keep
             // `duplicating_preset`, which the "Duplicate profile" context-menu
             // item sets just before raising this same creating_profile flag.
+            Some(NavAction::OpenRunning(i)) => {
+                if let Some(s) = self.live_sessions.get(i).cloned() {
+                    let name = self.game_display_name(&s.appid);
+                    if self.games.iter().any(|(a, _)| *a == s.appid) {
+                        self.apply_nav_target(&NavTarget::Game(s.appid.clone(), name.clone()));
+                    }
+                    self.log_view = Some(LogView::new(name, s.session));
+                }
+            }
             Some(NavAction::StartCreateProfile) => {
                 self.creating_profile = true;
                 self.creating_game = false;
@@ -9349,6 +9418,26 @@ impl GuiApp {
             }
             NavSel::GeneralSettings | NavSel::GlobalSettings => {}
         }
+    }
+
+    /// Re-scan for running game sessions about once a second (not every frame),
+    /// and ask for a repaint at that cadence so a session that starts while the
+    /// window is idle still shows up. See `ritz_core::logs::scan_live`.
+    fn refresh_live_sessions(&mut self, ctx: &egui::Context) {
+        const EVERY: Duration = Duration::from_secs(1);
+        if self.live_scan_at.is_none_or(|t| t.elapsed() >= EVERY) {
+            self.live_sessions = logs::scan_live(&self.paths.logs_root());
+            self.live_scan_at = Some(Instant::now());
+        }
+        ctx.request_repaint_after(EVERY);
+    }
+
+    /// Display name of a game by appid: its saved name, else the appid itself.
+    fn game_display_name(&self, appid: &str) -> String {
+        self.games
+            .iter()
+            .find(|(a, _)| a == appid)
+            .map_or_else(|| appid.to_string(), |(_, n)| n.clone())
     }
 
     fn render_nav_settings(&mut self, ui: &mut egui::Ui) {
@@ -9595,12 +9684,22 @@ impl GuiApp {
                     }
                 });
 
+                let sep = icon_sep(self.general_config.mono_ui);
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                    // bottom_up: Delete Game sits at the very bottom, Open Logs
+                    // directly above it (i.e. right under the Profile row).
+                    let w = ui.available_width();
+                    if ui.add_sized([w, 30.0], theme::danger_button("Delete Game")).clicked() {
+                        self.confirm = Some(ConfirmAction::DeleteGame(appid.clone()));
+                    }
                     if ui
-                        .add_sized([ui.available_width(), 30.0], theme::danger_button("Delete Game"))
+                        .add_sized([w, 30.0], theme::secondary_button(format!("\u{f07b}{sep}Open Logs")))
+                        .on_hover_text("Open this game's session log folder")
                         .clicked()
                     {
-                        self.confirm = Some(ConfirmAction::DeleteGame(appid.clone()));
+                        let dir = self.paths.logs_dir(&appid);
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = Command::new("xdg-open").arg(dir).spawn();
                     }
                 });
             }
@@ -11012,6 +11111,16 @@ fn profile_depth_color(depth: usize) -> Color32 {
         ((g + m) * 255.0).round() as u8,
         ((b + m) * 255.0).round() as u8,
     )
+}
+
+fn log_retention_label(r: LogRetention) -> &'static str {
+    match r {
+        LogRetention::Keep10 => "10",
+        LogRetention::Keep20 => "20",
+        LogRetention::Keep50 => "50",
+        LogRetention::Keep100 => "100",
+        LogRetention::Unlimited => "No limit",
+    }
 }
 
 fn footer_label(ui: &mut egui::Ui, text: &str) {
@@ -12650,6 +12759,9 @@ mod tests {
             module_dialog: None,
             inheritance_preview: InheritancePreview::Closed,
             inheritance_open_seq: 0,
+            live_sessions: Vec::new(),
+            live_scan_at: None,
+            log_view: None,
             pending_field_focus: None,
             focus_note: None,
             delete_module_purge: false,

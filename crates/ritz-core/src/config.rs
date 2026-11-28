@@ -44,6 +44,30 @@ pub enum GamesSorting {
     Alphabetically,
 }
 
+/// How many dated session logs to keep per game (see `logs::prune`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LogRetention {
+    #[default]
+    Keep10,
+    Keep20,
+    Keep50,
+    Keep100,
+    Unlimited,
+}
+
+impl LogRetention {
+    /// The count to keep, or `None` for "No limit".
+    pub fn limit(self) -> Option<usize> {
+        match self {
+            Self::Keep10 => Some(10),
+            Self::Keep20 => Some(20),
+            Self::Keep50 => Some(50),
+            Self::Keep100 => Some(100),
+            Self::Unlimited => None,
+        }
+    }
+}
+
 fn default_splash() -> u64 {
     3
 }
@@ -87,6 +111,9 @@ pub struct GeneralConfig {
     /// Order of the games list in the nav.
     #[serde(rename = "GamesSorting", default)]
     pub games_sorting: GamesSorting,
+    /// Dated session logs kept per game.
+    #[serde(rename = "LogRetention", default)]
+    pub log_retention: LogRetention,
 }
 
 impl Default for GeneralConfig {
@@ -102,6 +129,7 @@ impl Default for GeneralConfig {
             inheritance_display: InheritanceDisplayMode::Numbers,
             show_field_inheritance: true,
             games_sorting: GamesSorting::default(),
+            log_retention: LogRetention::default(),
         }
     }
 }
@@ -318,6 +346,19 @@ impl Paths {
     }
     pub fn user_extensions(&self) -> PathBuf {
         self.base.join("extensions")
+    }
+    /// Root of all session logs: `$XDG_STATE_HOME/ritz/logs`, falling back to
+    /// `$HOME/.local/state/ritz/logs`. Independent of `base`: logs are state,
+    /// not config.
+    pub fn logs_root(&self) -> PathBuf {
+        dirs::state_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join(".local/state")))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("ritz/logs")
+    }
+    /// One game's session-log directory, keyed by app id.
+    pub fn logs_dir(&self, appid: &str) -> PathBuf {
+        self.logs_root().join(appid)
     }
 
     pub fn load_global_config(&self) -> Result<Preset> {
@@ -826,6 +867,15 @@ mod tests {
         assert_eq!(names(&v), ["Gamma", "Beta", "alpha", "zeta"]);
         sort_games(&mut v, GamesSorting::Alphabetically);
         assert_eq!(names(&v), ["alpha", "Beta", "Gamma", "zeta"]);
+    }
+
+    #[test]
+    fn log_retention_defaults_and_loads_from_old_general_json() {
+        let g: GeneralConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(g.log_retention, LogRetention::Keep10);
+        assert_eq!(g.log_retention.limit(), Some(10));
+        let g: GeneralConfig = serde_json::from_str(r#"{"LogRetention":"Unlimited"}"#).unwrap();
+        assert_eq!(g.log_retention.limit(), None);
     }
 
     #[test]

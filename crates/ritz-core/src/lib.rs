@@ -9,6 +9,7 @@ pub mod condition;
 pub mod config;
 pub mod error;
 pub mod extension;
+pub mod logs;
 pub mod lsfg_toml;
 pub mod resolve;
 pub mod schema;

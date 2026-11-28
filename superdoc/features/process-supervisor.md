@@ -35,9 +35,15 @@ launch. Its return value (the game's exit code) is propagated all the way out to
   the loop snapshots the game file's mtime at start, so a write after that would look
   like a user edit and trigger a spurious live reload.
 - **`PreLaunch` hooks**, then **spawn** the child with the resolved program, args
-  and env (`EnvAction::Set` / `EnvAction::Unset`).
+  and env (`EnvAction::Set` / `EnvAction::Unset`). The spawn goes through
+  `crates/ritz-app/src/session_log.rs:SessionLog::spawn`: the child's stdout and stderr
+  share one pipe whose reader thread writes the per-session log and forwards to ritz's
+  stderr. If logging cannot be set up the game is spawned with inherited stdio as before.
+  See [session-logs.md](session-logs.md).
 - **`PostSpawn` hooks** fire immediately after the child exists.
 - **Supervise** — hand off to `crates/ritz-app/src/supervisor.rs:supervise_loop`.
+- **Close the session log** (`SessionLog::finish`: wait up to 2 s for the reader, write the
+  footer, remove `current*.log`) right after the loop returns, before `PostExit`.
 - **`PostExit` hooks + backend `post_exit` cleanup** run after the loop returns,
   regardless of how the game exited.
 
@@ -56,13 +62,15 @@ ritz-owned entry stays in the lsfg-vk config file after exit and the next launch
 concerns at once:
 
 - **Exit detection & code forwarding.** `child.try_wait()` is checked each tick;
-  when the child has exited, its code is returned. A normally-exited process
+  when the child has exited, its `ExitStatus` is returned (`supervise_loop` no longer
+  converts it; `crates/ritz-app/src/supervisor.rs:exit_code` does, after the log footer
+  has the raw status). A normally-exited process
   forwards `status.code()`; a signal-killed process forwards `128 + signal`.
   *Why:* `128 + signum` is the standard shell convention for reporting a
   signal-terminated process, so ritz's exit status is indistinguishable from
   running the game directly under a shell.
 - **Termination forwarding.** SIGTERM and SIGINT are registered against an
-  `AtomicBool` flag via `signal_hook`. When set, the loop calls
+  `AtomicBool` flag via `signal_hook`. When set, the loop writes a session-log event and calls
   `crates/ritz-app/src/supervisor.rs:forward_term`, which sends SIGTERM to the
   child's PID (once, guarded by a `forwarded` flag). *Why:* when Steam's "Stop
   Game" or a Ctrl-C kills ritz, the actual game process must die with it —
@@ -109,5 +117,6 @@ user-facing config.
 ## Related links
 
 - [Architecture Overview](../architecture/overview.md) — where the supervisor sits in the launch flow.
+- [Session logs](session-logs.md) — the per-launch log the supervisor writes and the GUI can attach to.
 - [Hooks & Scripts](hooks-and-scripts.md) — the `PreLaunch` / `PostSpawn` / `OnGameReady` / `PostExit` stages and ScriptBuilders the supervisor drives.
 - [Runtime Backends](runtime-backends.md) — the `Backend` trait callbacks (`pre_launch`, `on_game_ready`, `live_reload`, `post_exit`) the loop invokes.

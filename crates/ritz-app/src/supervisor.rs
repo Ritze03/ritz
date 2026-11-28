@@ -4,7 +4,7 @@
 //! termination signals to the child.
 
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,6 +16,7 @@ use ritz_core::steam::SteamCommand;
 use crate::backends::{self, Backend};
 use crate::context::{AppContext, ResolvedGame};
 use crate::hooks::{self, Stage};
+use crate::session_log::SessionLog;
 
 const POLL: Duration = Duration::from_millis(500);
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
@@ -71,14 +72,41 @@ pub fn run(ctx: &AppContext, game: &ResolvedGame, steam: &SteamCommand) -> Resul
     }
 
     eprintln!("ritz: launching `{}`", plan.program);
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("spawning `{}`", plan.program))?;
+    // Per-session log (header written now, output tee'd by a reader thread).
+    // `None` on any logging failure: the game then launches with inherited stdio.
+    let mut log = SessionLog::start(
+        &ctx.paths,
+        &game.appid,
+        &game.game_config.game.name,
+        ctx.general.log_retention,
+        &cmd,
+    );
+    if let Some(l) = &log {
+        eprintln!("ritz: session log: {}", l.path.display());
+    }
+    let spawned = match log.as_mut() {
+        Some(l) => l.spawn(cmd),
+        None => cmd.spawn(),
+    };
+    let mut child = match spawned {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(l) = log.take() {
+                l.event(&format!("spawn failed: {e}"));
+                l.finish(None);
+            }
+            return Err(e).with_context(|| format!("spawning `{}`", plan.program));
+        }
+    };
 
     hooks::run_stage(Stage::PostSpawn, game, &exts);
 
     // 5. Supervise.
-    let exit = supervise_loop(ctx, game, steam, &exts, &backends, &mut child)?;
+    let result = supervise_loop(ctx, game, steam, &exts, &backends, &mut child, log.as_ref());
+    if let Some(l) = log.take() {
+        l.finish(result.as_ref().ok().copied()); // footer + drop the current*.log link
+    }
+    let exit = exit_code(result?);
 
     // 6. PostExit hooks + backend cleanup.
     hooks::run_stage(Stage::PostExit, game, &exts);
@@ -98,7 +126,13 @@ fn supervise_loop(
     exts: &[&ritz_core::extension::LoadedExtension],
     backends: &[Box<dyn Backend>],
     child: &mut Child,
-) -> Result<i32> {
+    log: Option<&SessionLog>,
+) -> Result<ExitStatus> {
+    let note = |msg: &str| {
+        if let Some(l) = log {
+            l.event(msg);
+        }
+    };
     // Termination forwarding.
     let term = Arc::new(AtomicBool::new(false));
     signal_hook::flag::register(signal_hook::consts::SIGTERM, term.clone())?;
@@ -132,19 +166,18 @@ fn supervise_loop(
 
     loop {
         if let Some(status) = child.try_wait()? {
-            let code = status
-                .code()
-                .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
-            return Ok(code);
+            return Ok(status);
         }
 
         if term.load(Ordering::Relaxed) && !forwarded {
+            note("termination signal received, forwarding SIGTERM to the game");
             forward_term(child);
             forwarded = true;
         }
 
         if !ready_fired {
-            if ready_names.iter().any(|n| process_running(n)) {
+            if let Some(found) = ready_names.iter().find(|n| process_running(n)) {
+                note(&format!("game ready: process `{found}` is running"));
                 hooks::run_stage(Stage::OnGameReady, game, exts);
                 for b in backends {
                     if let Err(e) = b.on_game_ready(game) {
@@ -153,6 +186,7 @@ fn supervise_loop(
                 }
                 ready_fired = true;
             } else if start.elapsed() > READY_TIMEOUT {
+                note("game-ready wait timed out (no matching process name appeared)");
                 ready_fired = true; // give up; game may have no matching process name
             }
         }
@@ -163,6 +197,7 @@ fn supervise_loop(
             if now != *last { *last = now; true } else { false }
         });
         if any_changed {
+            note("config changed on disk, live reload");
             if let Ok(updated) = ctx.resolve_game(steam) {
                 for b in backends {
                     if let Err(e) = b.live_reload(&updated) {
@@ -174,6 +209,14 @@ fn supervise_loop(
 
         std::thread::sleep(POLL);
     }
+}
+
+/// The code ritz exits with for the game's status: its own code, or
+/// `128 + signal` (the shell convention) if a signal killed it.
+fn exit_code(status: ExitStatus) -> i32 {
+    status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
 }
 
 fn forward_term(child: &Child) {

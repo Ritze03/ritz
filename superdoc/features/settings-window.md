@@ -128,7 +128,7 @@ call sites now share the single constant.
 Selecting `NavSel::GeneralSettings` swaps the whole central+preview area:
 `crate::gui::GuiApp::render_general_settings_panel` lists app-wide preferences (splash
 timeout, default profile, editor-close action, monospace UI font, touch mode, full-width
-layout, dynamic preview size, inheritance display mode, games sorting, show-field-inheritance) via two
+layout, dynamic preview size, inheritance display mode, games sorting, log retention, show-field-inheritance) via two
 helper row layouts, `crates/ritz-app/src/gui.rs:settings_value_row` and
 `crates/ritz-app/src/gui.rs:settings_toggle_row`, plus two destructive maintenance
 actions (Clean Up Configs → `crate::gui::GuiApp::config_cleanup`; Re-Export Modules and
@@ -140,6 +140,11 @@ as `GeneralConfig.games_sorting`, key `GamesSorting`, default `LastPlayed`; a mi
 loads as the default) is a combo row like Inheritance Display Mode. Changing it calls
 `GuiApp::refresh_games` so the nav reorders at once. The ordering itself is
 `crates/ritz-core/src/config.rs:sort_games`; see [settings-navigation.md](settings-navigation.md).
+
+**Log Retention** (`crates/ritz-core/src/config.rs:LogRetention`, `general.json` key
+`LogRetention`, default 10; a missing key loads as the default) is the next combo row
+(10 / 20 / 50 / 100 / No limit): how many dated session logs are kept per game. It only
+takes effect at the next session start; see [session-logs.md](session-logs.md).
 
 ## Confirmation dialog
 

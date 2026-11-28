@@ -83,5 +83,9 @@ appending. This file stays in context for the whole session.
 - **Preset** — the code and on-disk type name (`crates/ritz-core/src/config.rs:Preset`) of a
   Profile; the same struct also stores `global.json`. See `superdoc/features/scoped-config.md`.
 
+- **Session log** — the per-launch file `logs/<appid>/YYYY-MM-DD_HH-MM-SS.log` holding ritz's
+  header, the game's output and a footer; `current*.log` symlinks mark live sessions.
+  See `superdoc/features/session-logs.md`.
+
 - **Draft** — an open, editable copy of a module manifest in IDE mode (`GuiApp::drafts`),
   kept until saved or discarded. See `superdoc/features/module-drafts.md`.
