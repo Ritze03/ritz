@@ -3,10 +3,10 @@
 What the manifest editor does when you try to leave it, or close the window, with unsaved edits. Part of [module-editor.md](module-editor.md) and the [settings GUI](settings-gui.md).
 
 - **Leaving the editor with unsaved edits always asks first** (2026-07-19) — the three
-  **category tabs** (Profiles / IDE Mode / Settings) sit *above* both locked trees and
+  **category tabs** (Profiles / IDE Mode / Settings, in the title bar) sit *above* both locked trees and
   used to switch instantly, so clicking Profiles or Settings from a dirty editor let the
   frame-start nav-away guard destroy the draft without a word. That was silent data loss,
-  and it is now gated: `GuiApp::render_nav_panel` raises
+  and it is now gated: `GuiApp::handle_tab_click` raises
   `ConfirmAction::DiscardEdits { then: DiscardThen::Nav(cat) }` instead of applying the
   click. Confirm discards the draft **and completes the switch**; Cancel leaves the editor
   and the draft exactly as they were.

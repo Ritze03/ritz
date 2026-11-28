@@ -114,7 +114,7 @@ behaviour. The escape hatch for logic JSON can't express is a named
 | `crates/ritz-app/src/context.rs` | `AppContext` — loads extensions + config, `resolve_game`, `ResolvedGame::build_launch`. The app's hub. |
 | `crates/ritz-app/src/supervisor.rs` | `run` — spawns the game, waits, forwards exit code + signals, fires hooks/backends, polls live config reloads. |
 | `crates/ritz-app/src/session_log.rs` | `SessionLog` — per-session log: header, one-pipe tee of the game's output, event lines, footer. See [session-logs.md](../features/session-logs.md). |
-| `crates/ritz-app/src/log_view.rs` | `Monitor` — the full-window session monitor (session list + tailing log) in the settings GUI. |
+| `crates/ritz-app/src/log_view.rs` | `Monitor` — the full-window log view (running sessions + past logs per game, tailing log pane) behind the Logs tab. |
 | `crates/ritz-app/src/gui.rs` | egui settings window: `run_manager` (all games) and `run` (one game). |
 | `crates/ritz-app/src/splash.rs` | Pre-launch countdown window + new-game picker + unknown-id guide. |
 | `crates/ritz-app/src/hooks.rs` | Lifecycle shell hooks (`run_stage`) and dynamic ScriptBuilders. |
@@ -133,7 +133,7 @@ behaviour. The escape hatch for logic JSON can't express is a named
 | `crates/ritz-core/src/variables.rs` | Per-extension resolved-variable lookup surface for the builder. |
 | `crates/ritz-core/src/builder.rs` | `LaunchCommand` assembly from resolved extensions (`build`). |
 | `crates/ritz-core/src/config.rs` | On-disk config: `GameConfig`, `Preset`, `GeneralConfig`, `Paths`. |
-| `crates/ritz-core/src/logs.rs` | Session-log files: naming, `current*.log` symlink slots, retention `prune`, `scan_live`. |
+| `crates/ritz-core/src/logs.rs` | Session-log files: naming, `current*.log` symlink slots, retention `prune`, `scan_live`, `list_past`. |
 | `crates/ritz-core/src/steam.rs` | `SteamCommand::parse` — the `%command%` parser. |
 | `crates/ritz-core/src/lsfg_toml.rs` | Pure read-modify-write transform for lsfg-vk's `conf.toml` (`apply`, `set_multiplier`); no IO, used by the LSFG-VK backend. |
 | `crates/ritz-core/src/error.rs` | `RitzError` (`thiserror`: condition parse, invalid extension, io, json) and the crate `Result` alias. |
@@ -158,7 +158,7 @@ Where to read about X. Every capability has its own page:
 | The diagnostics band and its lints | [features/diagnostics-band.md](../features/diagnostics-band.md), [features/preview-lints.md](../features/preview-lints.md) |
 | The pre-launch countdown window and the new-game wizard | [features/splash-and-new-game-wizard.md](../features/splash-and-new-game-wizard.md) |
 | How ritz stays the process Steam tracks; exit codes, signals, live reload | [features/process-supervisor.md](../features/process-supervisor.md) |
-| Per-launch game logs: files, retention, Open Logs, session monitor | [features/session-logs.md](../features/session-logs.md) |
+| Per-launch game logs: files, retention, Open Logs, Logs tab / log view | [features/session-logs.md](../features/session-logs.md) |
 | Shell hooks (PreLaunch/PostSpawn/OnGameReady/PostExit) and ScriptBuilders | [features/hooks-and-scripts.md](../features/hooks-and-scripts.md) |
 | The five assembly blocks and how the argv is built | [features/launch-command-assembly.md](../features/launch-command-assembly.md) |
 | The modules shipped out of the box | [features/bundled-modules.md](../features/bundled-modules.md) |

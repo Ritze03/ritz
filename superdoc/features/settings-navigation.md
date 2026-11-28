@@ -1,14 +1,14 @@
-# Navigation panel — header, body and bottom band
+# Navigation panel — body and bottom band
 
-The left-hand navigation panel (`render_nav_panel`): body, bottom band, `NavSel`, tree rows and the "Global Profile" label. The header's category tab bar is on [nav-category-tab-bar.md](nav-category-tab-bar.md); the module list is on [module-tree.md](module-tree.md). Part of the [settings GUI](settings-gui.md).
+The left-hand navigation panel (`render_nav_panel`): body, bottom band, `NavSel`, tree rows and the "Global Profile" label. The category tab bar (in the title bar, not in this panel) is on [nav-category-tab-bar.md](nav-category-tab-bar.md); the module list is on [module-tree.md](module-tree.md). Part of the [settings GUI](settings-gui.md).
 
 ## Navigation panel
 
-`crate::gui::GuiApp::render_nav_panel` splits into a header, a scrollable body, and a
-fixed-height (198px) bottom band. The header is constant across both modes; the body and
-the band swap on `Mode`.
-
-The header's category tab bar (the first element of the panel) is documented in [nav-category-tab-bar.md](nav-category-tab-bar.md).
+`crate::gui::GuiApp::render_nav_panel` splits into a scrollable body and a
+fixed-height (198px) bottom band; both swap on `Mode`. There is no header: the category tab
+bar used to be one (a `nav_header` panel) and moved to the title bar on 2026-11-28, see
+[nav-category-tab-bar.md](nav-category-tab-bar.md). The body now starts 10px below the title
+bar instead.
 
 - **Body** — `Mode::Config`: `GuiApp::render_nav_tree`, wrapped in the `nav_live`
   disable-while-dirty gate — **unless** `nav_sel == GeneralSettings`, which renders
@@ -112,7 +112,7 @@ The header's category tab bar (the first element of the panel) is documented in 
   one, and `StartCreateProfile` must preserve `duplicating_preset`, which the "Duplicate
   profile" context-menu item sets just before raising the same `creating_profile` flag.
   There is **no General Settings row in the tree** — it is reachable only from the
-  category tab bar. *Why removed:* with the bar present the row was a second, competing
+  tab bar. *Why removed:* with the bar present the row was a second, competing
   control for the same destination. Selecting it left the bar reading "Profiles"
   while the panel showed General Settings, and picking any profile or game afterwards
   silently flipped the bar's category. One destination, one control. This is a

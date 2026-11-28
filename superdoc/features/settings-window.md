@@ -8,8 +8,8 @@ How the settings window is put together: the two modes, the title bar, the `Mode
   first saved game (or a scratch config); `crates/ritz-app/src/gui.rs:run` opens it
   focused on a specific game and, in *launch mode* (`launch_mode: true`, set when opened
   from the splash screen), shows Launch/Cancel actions in the title bar instead of just
-  closing. `run_manager` also sets `standalone` (the argument of `run`), which enables the
-  live-session UI, see [session-logs.md](session-logs.md). Both build a `crates/ritz-app/src/gui.rs:GuiApp` via
+  closing. The live-session UI (Logs tab) is shown in every entry point, see
+  [session-logs.md](session-logs.md). Both build a `crates/ritz-app/src/gui.rs:GuiApp` via
   `crates/ritz-app/src/gui.rs:GuiApp::new` and hand it to `eframe::run_native`.
 - **Window size** — opens at 1280x800 with a minimum of 940x650 (`gui.rs:run`'s
   `ViewportBuilder`). *Why 940 wide:* the user asked for the window to fit split screen (half of
@@ -76,7 +76,7 @@ always show `self.game_config.game.name`, regardless of `mode`/`nav_sel` — rep
 | IDE Mode (`Mode::Ide`) | the open module's declared `Name` (`EditorHeaderInfo::name`, the same string the editor header row shows) |
 
 `GlobalSettings` and `Profile(_)` both fall under the first row (they live under the
-Profiles/Games category tab, see the [tab table](nav-category-tab-bar.md)) and keep showing the ambient game's
+Profiles tab, see the [tab table](nav-category-tab-bar.md)) and keep showing the ambient game's
 name, not `"Settings"`.
 
 *Why IDE Mode can safely read `editor_header_info(id)` without a load-order race:*
@@ -97,13 +97,14 @@ crowd the title bar's right-aligned Launch/Cancel cluster. The full text is avai
 hover tooltip when elided. The chip has never been clickable (`Sense::hover` only) in any
 mode, so this didn't need a click-behavior decision.
 
-*Right-hand controls:* in launch mode the right side holds Launch Game / Cancel Launch; when
-the GUI is standalone (`run_manager`) it holds the "Monitor Running Sessions (N)" button (shown only while a session is live or the
-monitor is open; *Why:* the user asked for it hidden when nothing runs; always a
-`theme::primary_button`, accent blue; *Why:* the user asked for it blue) that
-toggles the full-window session monitor ([session-logs.md](session-logs.md)). The two never
-coexist. While the monitor is open `GuiApp::ui` renders only the title bar and the monitor
-below it (no panels of the layout below).
+*Middle and right-hand controls* (2026-11-28): the middle of the bar holds the **category tab
+bar** (Profiles / Logs / IDE Mode / Settings), centred on the window, with the chip shrinking
+first when space is short — placement, widths and the 940px fit arithmetic are in
+[nav-category-tab-bar.md](nav-category-tab-bar.md). In launch mode the right side holds Launch
+Game / Cancel Launch; otherwise it is empty. The "Monitor Running Sessions (N)" button that
+used to sit there is gone: the **Logs** tab replaces it ([session-logs.md](session-logs.md)).
+While the log view is open `GuiApp::ui` renders only the title bar and the view below it (no
+panels of the layout below).
 
 ### Layout: `Mode::Config` — four panels per frame
 
@@ -141,7 +142,7 @@ call sites now share the single constant.
 Selecting `NavSel::GeneralSettings` swaps the whole central+preview area:
 `crate::gui::GuiApp::render_general_settings_panel` lists app-wide preferences (splash
 timeout, default profile, editor-close action, monospace UI font, touch mode, full-width
-layout, dynamic preview size, inheritance display mode, games sorting, log retention, show-field-inheritance) via two
+layout, dynamic preview size, inheritance display mode, games sorting, log retention, show-field-inheritance, enable IDE Mode) via two
 helper row layouts, `crates/ritz-app/src/gui.rs:settings_value_row` and
 `crates/ritz-app/src/gui.rs:settings_toggle_row`, plus two destructive maintenance
 actions (Clean Up Configs → `crate::gui::GuiApp::config_cleanup`; Re-Export Modules and
@@ -158,6 +159,12 @@ loads as the default) is a combo row like Inheritance Display Mode. Changing it 
 `LogRetention`, default 10; a missing key loads as the default) is the next combo row
 (10 / 20 / 50 / 100 / No limit): how many dated session logs are kept per game. It only
 takes effect at the next session start; see [session-logs.md](session-logs.md).
+
+**Enable IDE Mode** (`GeneralConfig.enable_ide_mode`, `general.json` key `EnableIdeMode`,
+default **off**; a missing key loads as off) is a checkbox row (`settings_toggle_row`) after
+Show Field Inheritance. It shows or hides the IDE Mode tab; see [ide-mode.md](ide-mode.md).
+Turning it off is refused while any module draft has unsaved edits (a note under the row says
+so).
 
 ## Confirmation dialog
 
@@ -180,7 +187,7 @@ Rename" / "Save Changes" affirmatives destroy nothing (see "Save and Rename are 
 
 ## Using it
 
-1. Open from the splash (launch mode, Launch/Cancel bar visible) or standalone via
+1. Open from the splash (launch mode, Launch/Cancel bar visible) or on its own via
    `run_manager` (Continue always wins on close).
 2. Pick a target in the **left nav panel** — a game, a profile, Global Profile, or
    General Settings.
@@ -194,5 +201,6 @@ Rename" / "Save Changes" affirmatives destroy nothing (see "Save and Rename are 
 6. Use **Ctrl+R** to hot-reload both extensions and configs from disk without
    restarting the window (`crate::gui::GuiApp::reload_extensions` +
    `crate::gui::GuiApp::reload_configs`).
-7. Switch to the **IDE Mode** tab to open a module's manifest editor; inside it,
+7. With *Enable IDE Mode* on (General Settings), switch to the **IDE Mode** tab to open a
+   module's manifest editor; inside it,
    **Ctrl+S** saves (when the Save gate holds) and **✕ Close** leaves.

@@ -19,7 +19,7 @@ sections below to find the doc you need.
   - [IDE layout](features/ide-layout.md) — `Mode::Ide` panel layout.
   - [IDE module header](features/ide-module-header.md) — the full-width IDE header band.
   - [Navigation panel](features/settings-navigation.md) — nav body, bottom band, `NavSel`, the "Global Profile" label.
-  - [Category tab bar](features/nav-category-tab-bar.md) — Profiles / IDE Mode / Settings tabs.
+  - [Category tab bar](features/nav-category-tab-bar.md) — the title-bar Profiles / Logs / IDE Mode / Settings tabs and their placement.
   - [Module tree](features/module-tree.md) — `cur_specs` and the module tree.
   - [Field rendering](features/field-rendering.md) — `render_field`, the config-values editor.
   - [Field value editors](features/field-value-editors.md) — per-type widgets and write guards.
@@ -43,7 +43,7 @@ sections below to find the doc you need.
   - [Preview lints](features/preview-lints.md) — `preview_lints` and `lossy_env_overwrites`.
 - [Splash & New-Game Wizard](features/splash-and-new-game-wizard.md) — launch splash screen and new-game flow.
 - [Process Supervisor](features/process-supervisor.md) — game process lifecycle management.
-  - [Session logs](features/session-logs.md) — per-launch game log files, retention, Open Logs and the session monitor.
+  - [Session logs](features/session-logs.md) — per-launch game log files, retention, Open Logs and the Logs tab's log view.
 - [Hooks & Scripts](features/hooks-and-scripts.md) — lifecycle hooks and user scripts.
 - [Launch Command Assembly](features/launch-command-assembly.md) — `%command%` and launch block assembly.
 - [Bundled Modules](features/bundled-modules.md) — reference for modules shipped with Ritz.

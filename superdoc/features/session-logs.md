@@ -2,8 +2,8 @@
 
 Every launch ritz supervises writes a **session log**: a header describing exactly what
 ritz did, the game's combined stdout/stderr, ritz's own event lines, and a footer. The
-settings GUI can open the log folder and, when started on its own, monitor running
-sessions in a live, auto-scrolling full-window view. Part of the [process supervisor](process-supervisor.md) flow.
+settings GUI can open the log folder and, through the **Logs** tab, watch running sessions
+live and read saved past logs in a full-window view. Part of the [process supervisor](process-supervisor.md) flow.
 
 *Why it exists:* before this, the game ran with inherited stdio and nothing was kept, so
 a crash or a hard lock left no trace of what ritz launched or what the game said.
@@ -106,47 +106,57 @@ Steam's console keeps working.
   if missing and opens it with `xdg-open`, like the module-folder button.
 - **Live-session scan** — `GuiApp::refresh_live_sessions` rescans `logs/*/current*.log` about
   once a second (`logs::scan_live`; not every frame) and requests a repaint at that rate. The
-  result feeds the title-bar count and the monitor's session list.
-  *Why no nav rows:* "Running" rows in the nav tree were removed at the user's request, so the
-  title-bar button is the single entry point to the monitor.
-- **Monitor Running Sessions** — a button at the right of the title bar
-  (`GuiApp::render_title_bar`, `standalone` branch), labelled with the live count, e.g.
-  "Monitor Running Sessions (2)". It toggles the monitor. It is shown only while a session is live or the monitor is open
-  (`standalone && (!live_sessions.is_empty() || monitor.is_some())`); the second part keeps
-  the toggle when the last session just ended. *Why:* the user asked for it hidden when nothing
-  runs. It is always
-  a `theme::primary_button` (accent blue), open or closed. *Why:* the user asked for a blue button. It shares the title bar's right side with
-  Launch/Cancel, but the two never coexist (launch mode is never standalone).
-- **Session monitor** — `crates/ritz-app/src/log_view.rs:Monitor`, held in `GuiApp::monitor`
-  and drawn by `GuiApp::render_monitor`. It replaces everything below the title bar (no nav,
-  no settings panels): an early branch in `GuiApp::ui` renders only the monitor, the confirm
-  dialog and the pending-close send, then returns. Not an OS-level fullscreen. Back (button
-  at the top of the session list, or Escape unless a confirm dialog is up) closes it.
-  Nothing of the normal view is touched while it is open, so closing it restores exactly the
-  previous selection, mode and unsaved edits; it goes through no navigation path.
-  - **Session list** — a left column (`Monitor::show`, width `NAV_W`) with one selectable
-    row per session: game name, then `<app id> · <session file stem>`. The file stem is the
-    launch time, so two sessions of one game are told apart. Chosen over top tabs because
-    the rows carry two lines and the count is unbounded. It starts with
-    the first live session selected. Switching replaces
-    the tailed file (`LogView`, new scroll id so it starts at the bottom).
-  - **Reconcile** — `log_view.rs:monitor_rows` merges each ~1 s scan into the list. A selected
-    session that has ended stays listed (dimmed, marked "ended") at its place and stays
-    selected, showing its content and "Session ended", until the user picks another or
-    leaves; the view never jumps to another session on its own. With nothing live it shows
-    "No running sessions".
+  result feeds the Logs tab's count and the log view's Running list. It runs in every entry
+  point. *Why no nav rows:* "Running" rows in the nav tree were removed at the user's request.
+- **Logs tab** — the second tab of the title-bar tab bar
+  ([nav-category-tab-bar.md](nav-category-tab-bar.md), `GuiApp::render_tab_bar`), accent blue,
+  glyph `\u{f15c}`, labelled `Logs (N)` while N sessions run and plain `Logs` otherwise. It
+  is active iff `GuiApp::monitor.is_some()`; clicking it opens the log view and touches
+  nothing else (no nav, mode or draft change, no unsaved-work guard). Clicking another tab
+  closes the view and then does that tab's normal action (just the close, when its category
+  is already underneath); Escape also closes it (ignored while a confirm dialog is up).
+  It replaced the old "Monitor Running Sessions (N)" title-bar button and the view's Back
+  button (2026-11-28). *Why:* the tab bar is the navigation now, and a tab is useful when
+  nothing runs, which the button (hidden when idle) was not.
+- **Log view** — `crates/ritz-app/src/log_view.rs:Monitor`, held in `GuiApp::monitor` and drawn
+  by `GuiApp::render_monitor`. It replaces everything below the title bar (no nav, no
+  settings panels): an early branch in `GuiApp::ui` renders only the view, the confirm
+  dialog and the pending-close send, then returns. Not an OS-level fullscreen. Nothing of
+  the normal view is touched while it is open, so closing it restores exactly the previous
+  selection, mode and unsaved edits.
+  - **Log list** — a left column (`Monitor::show`, width `NAV_W`, scrolls). A **Running**
+    section first: one selectable row per live session, game name then
+    `<app id> · <session file stem>` (the stem is the launch time, so two sessions of one game
+    are told apart), or "No running sessions". Then **Past logs**, one collapsing group per
+    game (`log_view.rs:group_by_game`): the game's saved display name, falling back to the
+    app id for a game with no config; a game with no log files is not listed. Games are
+    ordered by their most recent log, newest first inside a game. Only the first group and the
+    one holding the selection start open.
+  - **Past-log listing** — `ritz_core::logs::list_past(root)`: every dated session log under
+    `root/<appid>/` except files a *live* `current*.log` points to; `current*` links and
+    anything not named like a session file are ignored; newest first across games. It is
+    scanned when the view opens (`GuiApp::handle_tab_click`) and on the ~1 s tick of
+    `refresh_live_sessions` while the view is open, never while it is closed. `// ponytail:`
+    a `read_dir` per game per second; switch to rescanning only when the live set changes if
+    it ever shows up in a profile.
+  - **Selection** — by **file path**, so it stays on a file when its session ends and the
+    file moves from Running to Past logs: nothing jumps (`log_view.rs:reconcile_selection`,
+    unit-tested). Default selection: the first live session, else the newest past log, else
+    nothing, which shows "No logs yet". A selected file that vanished (pruned) falls back to
+    the default.
   - **Log pane** — `log_view.rs:LogView`: read-only, monospace, scrollable, re-reads the file
-    from the last offset every 500 ms (`request_repaint_after`), sticks to the bottom until
-    the user scrolls up, and keeps the last ~1 MiB in memory (lossy UTF-8; ritz's own lines
-    in the accent colour). It shows the file path and an Open Folder button. When the session
-    ends it does one last read, keeps the content and shows "Session ended".
-- **Standalone only** — `GuiApp::standalone` is set only by `gui.rs:run_manager` (ritz started
-  on its own, via the `standalone` argument of `gui::run`). When false (the editor opened from
-  the splash during a game launch, or `--edit`), `refresh_live_sessions` returns without
-  scanning, so the title-bar button and the monitor never appear.
-  *Why:* the user asked that live logs show only when ritz is launched on its own, not in the
-  editor opened during a game launch. `launch_mode` was not reused because `--edit` without
-  `--launch` also has it false, yet is not the manager.
+    from the last offset every 500 ms (`request_repaint_after`) while the session runs, sticks
+    to the bottom until the user scrolls up, and keeps the last ~1 MiB in memory (lossy UTF-8;
+    ritz's own lines in the accent colour). It shows the file path and an Open Folder button.
+    The status reads **Running**, or **Saved log** for anything not running (a past log or a
+    session that just ended: one wording, since an ended session simply becomes a past log).
+    A not-running file gets one final read and is then static; the tail on a static file is
+    never re-armed.
+- **Shown in every entry point** (2026-11-28) — the standalone manager, the editor opened from
+  the splash during a game launch, and `--edit`. `GuiApp::standalone`, the `standalone`
+  parameter of `gui::run` and the gate in `refresh_live_sessions` were removed.
+  *Why:* the user first asked for live logs only when ritz is launched on its own (the
+  `standalone` rule), then reversed it and chose "show it everywhere".
 - *Why full-window rather than a floating window:* the user asked for the log to open in the
   full window and to pick which session to watch there; a floating window over the settings
   was the first version and was replaced entirely.
@@ -161,7 +171,7 @@ Steam's console keeps working.
 | `LogRetention` (`general.json`, GUI "Log Retention") | 10 | Dated logs kept per game: 10 / 20 / 50 / 100 / No limit. |
 | `MAX_LOG_BYTES` (const) | 50 MB | Game output written per session file. |
 | `READER_GRACE` (const) | 2 s | Wait for the reader after the child exits. |
-| `log_view.rs:MAX_BYTES` (const) | 1 MiB | Memory kept by the monitor's log pane. |
+| `log_view.rs:MAX_BYTES` (const) | 1 MiB | Memory kept by the log view's log pane. |
 
 ## Related links
 

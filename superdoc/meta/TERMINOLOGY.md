@@ -73,8 +73,8 @@ appending. This file stays in context for the whole session.
   See `superdoc/features/extension-system.md`.
 
 - **IDE mode vs Config mode** — the two top-level GUI modes
-  (`crates/ritz-app/src/gui.rs:Mode`): Config edits scope values; IDE is the module-authoring
-  workbench, never persisted. See `superdoc/features/settings-window.md`.
+  (`crates/ritz-app/src/gui.rs:Mode`): Config edits scope values; IDE is the opt-in
+  (Enable IDE Mode) module-authoring workbench, never persisted. See `superdoc/features/settings-window.md`.
 
 - **Provenance** — which scope a resolved value came from
   (`crates/ritz-core/src/resolve.rs:Provenance`); drives the GUI's inheritance colours.

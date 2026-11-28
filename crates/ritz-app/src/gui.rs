@@ -324,14 +324,21 @@ enum WriteTarget {
     Preview,
 }
 
-/// A click on one of the three rows in the nav's GENERAL category box. Collected
-/// during render and applied afterwards (the render closure already holds
-/// `&mut self`).
+/// One of the title bar's category tabs (Profiles / IDE Mode / Settings; the
+/// Logs tab is separate, see [`TabClick`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NavCategory {
     GeneralSettings,
     Ide,
     GamesProfiles,
+}
+
+/// A click on a title-bar tab. Collected during render and applied afterwards
+/// by [`GuiApp::handle_tab_click`] (the render closure already holds `&mut self`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabClick {
+    Logs,
+    Category(NavCategory),
 }
 
 /// What happens *after* the user confirms a [`ConfirmAction::DiscardEdits`]
@@ -352,7 +359,8 @@ enum DiscardThen {
     /// [`GuiApp::discard_module`], dropping the *focused* draft only and landing
     /// on the remembered view exactly as a clean Close would.
     CloseEditor,
-    /// A category tab (Profiles / Settings / IDE Mode) was clicked. Confirm
+    /// A category tab (Profiles / Settings / IDE Mode) was clicked while the
+    /// log view was closed or not. Confirm
     /// applies that click and drops exactly the drafts the destination itself
     /// drops — the focused one for `GamesProfiles`, none for the other two
     /// (issue #35). It used to `clear()` the whole map regardless.
@@ -446,7 +454,7 @@ enum DialogKind {
 }
 
 /// What the user chose to do with the launch when the editor was opened from the
-/// splash (launch mode). In standalone mode this is always `Continue`.
+/// splash (launch mode). Opened on its own it is always `Continue`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditOutcome {
     Continue,
@@ -461,7 +469,7 @@ pub fn run_manager(ctx: &AppContext) -> Result<()> {
         .first()
         .cloned()
         .unwrap_or_else(|| ("0".to_string(), "Scratch".to_string()));
-    run(ctx, &appid, &name, vec!["%command%".to_string()], false, true)?;
+    run(ctx, &appid, &name, vec!["%command%".to_string()], false)?;
     Ok(())
 }
 
@@ -471,19 +479,15 @@ pub fn run_manager(ctx: &AppContext) -> Result<()> {
 /// with "Continue" / "Cancel launch"; the returned [`EditOutcome`] tells the
 /// caller whether to proceed with the launch.
 ///
-/// `standalone` is true only for [`run_manager`] (ritz started on its own): it
-/// switches on the live-session UI (Running rows, the Monitor button).
 pub fn run(
     ctx: &AppContext,
     appid: &str,
     name: &str,
     game_command: Vec<String>,
     launch_mode: bool,
-    standalone: bool,
 ) -> Result<EditOutcome> {
     let mut app = GuiApp::new(ctx, appid, name, game_command);
     app.launch_mode = launch_mode;
-    app.standalone = standalone;
     let outcome = app.outcome.clone();
 
     let options = eframe::NativeOptions {
@@ -551,10 +555,6 @@ pub struct GuiApp {
     multi_edit: HashMap<String, Vec<String>>,
     /// True when opened from the splash to gate a launch.
     launch_mode: bool,
-    /// True when ritz was started on its own ([`run_manager`]), not opened for a
-    /// game launch. Only then are running sessions scanned and shown (the nav's
-    /// Running rows, the title bar's Monitor button, the monitor view).
-    standalone: bool,
     /// The launch decision (shared so [`run`] can read it after the window closes).
     outcome: Arc<Mutex<EditOutcome>>,
     /// In-progress window-class detection, if any.
@@ -715,12 +715,13 @@ pub struct GuiApp {
     /// than restoring the offset of the previous one.
     inheritance_open_seq: u64,
     /// Running game sessions found by the last scan of `logs/*/current*.log`
-    /// (see [`GuiApp::refresh_live_sessions`]); feeds the title-bar count and the
-    /// session monitor's session list.
+    /// (see [`GuiApp::refresh_live_sessions`]); feeds the Logs tab's count and the
+    /// log view's Running list.
     live_sessions: Vec<LiveSession>,
     /// When `live_sessions` was last refreshed; the scan runs about once a second.
     live_scan_at: Option<Instant>,
-    /// The full-window session monitor, when open (standalone only).
+    /// The full-window log view, when open; its tab in the title bar is active
+    /// exactly while this is `Some`.
     monitor: Option<Monitor>,
     /// A field the main window should reveal: `(extension id, variable)`. Set by
     /// a click in the inheritance preview, consumed by
@@ -1451,7 +1452,6 @@ impl GuiApp {
             text_buffers: HashMap::new(),
             multi_edit: HashMap::new(),
             launch_mode: false,
-            standalone: false,
             outcome: Arc::new(Mutex::new(close_outcome)),
             detect: None,
             nav_sel: NavSel::Game(appid.to_string()),
@@ -3348,12 +3348,14 @@ impl GuiApp {
         let game_resolution = self.resolve_specs_for_game(&game_specs);
         let mut changed = false;
 
-        self.render_title_bar(ctx);
+        if let Some(click) = self.render_title_bar(ctx) {
+            self.handle_tab_click(click);
+        }
 
-        // The session monitor takes over everything below the title bar, so none
+        // The log view takes over everything below the title bar, so none
         // of the panels render (and nothing here touches nav or draft state). The
         // confirm dialog and the pending-close send must still run: a window close
-        // with unsaved drafts raises the former while the monitor is up.
+        // with unsaved drafts raises the former while the log view is up.
         if self.monitor.is_some() {
             self.render_monitor(ctx);
             if self.render_confirm_dialog(ctx) {
@@ -6882,9 +6884,9 @@ impl GuiApp {
     /// - **Config mode, `GeneralSettings` selected** → the literal `"Settings"`.
     /// - **Config mode, anything else** (a game, a profile, `GlobalSettings`) →
     ///   the ambient game's name — unchanged from before this method existed,
-    ///   `GlobalSettings` included: it lives under the "Profiles / Games"
-    ///   category box tab (see `render_nav_category_box`'s `is_games`), so it
-    ///   gets that tab's chip content, not `"Settings"`.
+    ///   `GlobalSettings` included: it lives under the "Profiles" tab (see
+    ///   `GuiApp::category_active`), so it gets that tab's chip content, not
+    ///   `"Settings"`.
     /// - **IDE mode** → the *module* currently open, by its declared `Name`
     ///   (`EditorHeaderInfo::name`, what the header row and the module tree
     ///   both show) — not `Extension::id()`, which nobody but the config files
@@ -6917,15 +6919,27 @@ impl GuiApp {
         }
     }
 
-    /// The Graphite title bar: logo + wordmark, breadcrumb chip, and (in launch
-    /// mode) the Cancel/Launch action pair.
-    fn render_title_bar(&mut self, ctx: &egui::Context) {
+    /// The Graphite title bar: logo + wordmark, breadcrumb chip, the category
+    /// tab bar in the middle and, in launch mode, the Cancel/Launch action pair on
+    /// the right. Returns the tab clicked this frame, if any.
+    ///
+    /// Layout order matters: the right group is drawn first (its left edge is
+    /// where the tabs must stop), then the left group up to the chip, then
+    /// [`tab_group_x`] places the tab group and the chip's text cap follows from
+    /// where the tabs start. *Why the chip gives way and the tabs do not:* the
+    /// chip is the one element that can shrink (it elides with a tooltip); the
+    /// tabs are fixed-width, and the tab group stays on the window's centre line
+    /// so it does not jump when the chip text changes with the selection.
+    fn render_title_bar(&mut self, ctx: &egui::Context) -> Option<TabClick> {
         // Computed before the panel closure: `editor_header_info` only needs
         // `&self`, but borrowing it from inside the closure below (which also
         // touches `self.logo`/`self.outcome`/…) would fight the closure's own
         // borrow of `self`. Same reasoning as `ide_header` further down in
         // `update` — read first, use the plain `String` inside the closure.
         let chip_text = self.title_chip_text();
+        let centre_x = ctx.content_rect().center().x;
+        let group_w = tab_group_width(self.tab_count());
+        let mut click = None;
         let frame = egui::Frame::NONE
             .fill(theme::HEAD)
             .inner_margin(egui::Margin { left: 7, right: 18, top: 0, bottom: 0 });
@@ -6933,6 +6947,35 @@ impl GuiApp {
             .exact_height(61.0)
             .frame(frame)
             .show(ctx, |ui| {
+                let bar = ui.max_rect();
+                // Right group first (see above). Only launch mode has one.
+                let mut right_x0 = bar.right();
+                if self.launch_mode {
+                    let sep = icon_sep(self.general_config.mono_ui);
+                    // `new_child`, not `scope_builder`: the latter would advance the
+                    // panel's cursor and push the left group below the bar's middle.
+                    let mut right = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(bar)
+                            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                    );
+                    // Both buttons close the window, so both go
+                    // through the same unsaved-work guard the X
+                    // button does — these are the *more* frequently
+                    // clicked close path, and leaving them raw would
+                    // be a hole straight through the fix. The outcome
+                    // is passed along rather than applied here, so a
+                    // cancelled prompt leaves `outcome` untouched.
+                    if right.add(theme::primary_button(format!("\u{f04b}{sep}Launch Game"))).clicked() {
+                        self.request_app_close(EditOutcome::Continue);
+                    }
+                    right.add_space(8.0);
+                    if right.add(theme::danger_button("Cancel Launch")).clicked() {
+                        self.request_app_close(EditOutcome::Cancel);
+                    }
+                    right_x0 = right.min_rect().left();
+                }
+                let mut tabs_x = bar.left();
                 ui.horizontal_centered(|ui| {
                     let (logo, _) =
                         ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
@@ -6957,47 +7000,145 @@ impl GuiApp {
                         ui.allocate_exact_size(egui::vec2(1.0, 18.0), egui::Sense::hover());
                     ui.painter().rect_filled(div, 0.0, theme::BORDER);
                     ui.add_space(10.0);
-                    breadcrumb_chip(ui, &chip_text);
-
-                    if self.launch_mode {
-                        let sep = icon_sep(self.general_config.mono_ui);
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                // Both buttons close the window, so both go
-                                // through the same unsaved-work guard the X
-                                // button does — these are the *more* frequently
-                                // clicked close path, and leaving them raw would
-                                // be a hole straight through the fix. The outcome
-                                // is passed along rather than applied here, so a
-                                // cancelled prompt leaves `outcome` untouched.
-                                if ui.add(theme::primary_button(format!("\u{f04b}{sep}Launch Game"))).clicked()
-                                {
-                                    self.request_app_close(EditOutcome::Continue);
-                                }
-                                ui.add_space(8.0);
-                                if ui.add(theme::danger_button("Cancel Launch")).clicked() {
-                                    self.request_app_close(EditOutcome::Cancel);
-                                }
-                            },
-                        );
-                    } else if self.standalone && (!self.live_sessions.is_empty() || self.monitor.is_some()) {
-                        // Hidden when nothing runs, unless the monitor is open (keeps
-                        // the toggle while the view shows a just-ended session).
-                        // Only one of the two can be set, so the right-hand side is
-                        // free here: Launch/Cancel (launch mode) never coexist with
-                        // this button. The OS draws the window buttons, not this bar.
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let label =
-                                format!("Monitor Running Sessions ({})", self.live_sessions.len());
-                            let open = self.monitor.is_some();
-                            if ui.add(theme::primary_button(label)).clicked() {
-                                self.monitor = if open { None } else { Some(Monitor::default()) };
-                            }
-                        });
-                    }
+                    let chip_x = ui.cursor().left();
+                    let min_chip_end = chip_x + CHIP_MIN_TEXT_W + CHIP_PAD_X * 2.0;
+                    tabs_x = tab_group_x(
+                        centre_x,
+                        group_w,
+                        min_chip_end + TITLE_GROUP_GAP,
+                        right_x0 - TITLE_GROUP_GAP,
+                    );
+                    let cap = (tabs_x - TITLE_GROUP_GAP - chip_x - CHIP_PAD_X * 2.0)
+                        .clamp(0.0, BREADCRUMB_MAX_TEXT_W);
+                    breadcrumb_chip(ui, &chip_text, cap);
                 });
+                let tab_h = ui.spacing().interact_size.y + 2.0 * TAB_BAR_PAD;
+                let rect = egui::Rect::from_center_size(
+                    egui::pos2(tabs_x + group_w / 2.0, bar.center().y),
+                    egui::vec2(group_w, tab_h),
+                );
+                ui.painter().rect(
+                    rect,
+                    egui::CornerRadius::same(8),
+                    theme::PANEL2,
+                    egui::Stroke::new(1.0_f32, theme::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                let mut tabs = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect.shrink(TAB_BAR_PAD))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                click = self.render_tab_bar(&mut tabs);
             });
+        click
+    }
+
+    /// Number of tabs in the title bar: Profiles, Logs, Settings, plus IDE Mode
+    /// when enabled.
+    fn tab_count(&self) -> usize {
+        3 + usize::from(self.general_config.enable_ide_mode)
+    }
+
+    /// Whether `cat` is the destination showing *underneath* the log view (or
+    /// plainly, when it is closed). Derived from live state every frame, never
+    /// cached, so any code path that moves `mode`/`nav_sel` is followed by the
+    /// tab bar automatically: `mode` picks IDE vs. the two config destinations,
+    /// `nav_sel` disambiguates those two.
+    fn category_active(&self, cat: NavCategory) -> bool {
+        let ide = self.mode == Mode::Ide;
+        let general = matches!(self.nav_sel, NavSel::GeneralSettings);
+        match cat {
+            NavCategory::Ide => ide,
+            NavCategory::GeneralSettings => !ide && general,
+            NavCategory::GamesProfiles => !ide && !general,
+        }
+    }
+
+    /// The four tabs (three when IDE Mode is off), drawn left to right into the
+    /// title bar's tab group: **Profiles**, **Logs**, **IDE Mode**, **Settings**.
+    /// Exactly one reads as active: Logs while the log view is open, else the
+    /// destination underneath.
+    ///
+    /// *Why this lives in the title bar and not above the nav tree* (it used to be
+    /// the nav column's header): the tabs switch the whole window, and the new Logs
+    /// tab replaces the whole window, so a nav-column control no longer matched
+    /// what they do. The title bar was empty in its middle.
+    ///
+    /// Per-tab colour applies only while that tab is active (see
+    /// [`nav_category_tab`]): Profiles gets `COL_PROFILE`, the green the settings
+    /// tree already uses for the Profile scope; Logs and IDE Mode keep the brand
+    /// accent (both are "tools", and blue is what the chrome treats as live);
+    /// Settings gets `theme::DIM`, deliberately neutral — `COL_DEFAULT` carries an
+    /// unrelated meaning in the scope palette.
+    fn render_tab_bar(&mut self, ui: &mut egui::Ui) -> Option<TabClick> {
+        let mut click = None;
+        let logs_open = self.monitor.is_some();
+        let active = |app: &Self, cat| !logs_open && app.category_active(cat);
+        let mono = self.general_config.mono_ui;
+        let logs_label = match self.live_sessions.len() {
+            0 => "Logs".to_string(),
+            n => format!("Logs ({n})"),
+        };
+        ui.spacing_mut().item_spacing.x = TAB_GAP;
+        if nav_category_tab(ui, TAB_W, active(self, NavCategory::GamesProfiles), "\u{f4ff}", "Profiles", mono, COL_PROFILE).clicked() {
+            click = Some(TabClick::Category(NavCategory::GamesProfiles));
+        }
+        // `\u{f15c}` (Font Awesome "file text", present in the bundled Nerd Font):
+        // a document with lines, i.e. a log.
+        if nav_category_tab(ui, TAB_W, logs_open, "\u{f15c}", &logs_label, mono, theme::ACCENT).clicked() {
+            click = Some(TabClick::Logs);
+        }
+        if self.general_config.enable_ide_mode {
+            // `theme::ICON_EDIT`, the pencil the module detail header uses for its
+            // Edit affordance: both mean "author this thing".
+            if nav_category_tab(ui, TAB_W, active(self, NavCategory::Ide), theme::ICON_EDIT, "IDE Mode", mono, theme::ACCENT).clicked() {
+                click = Some(TabClick::Category(NavCategory::Ide));
+            }
+        }
+        if nav_category_tab(ui, TAB_W, active(self, NavCategory::GeneralSettings), "\u{f013}", "Settings", mono, theme::DIM).clicked() {
+            click = Some(TabClick::Category(NavCategory::GeneralSettings));
+        }
+        click
+    }
+
+    /// Apply a tab click. Logs opens the log view and touches nothing else (no
+    /// nav, mode or draft change, no guard). A category tab first closes the log
+    /// view; if that category is already the one underneath, that is all, else
+    /// the click goes through the unsaved-work guard like it always did.
+    fn handle_tab_click(&mut self, click: TabClick) {
+        let cat = match click {
+            TabClick::Logs => {
+                if self.monitor.is_none() {
+                    let mut monitor = Monitor::default();
+                    monitor.set_past(logs::list_past(&self.paths.logs_root()));
+                    self.monitor = Some(monitor);
+                }
+                return;
+            }
+            TabClick::Category(cat) => cat,
+        };
+        if self.monitor.take().is_some() && self.category_active(cat) {
+            return;
+        }
+        // The tabs are the one route out of an open module editor that nothing
+        // else gates: the Config-mode nav tree and MODULES tree both lock while a
+        // draft is open, and Close already prompts — but the tabs sit *above* both
+        // trees and used to switch instantly, dropping a dirty draft on the floor
+        // (the frame-start guard in `ui()` discards it without a word). Prompt
+        // instead, carrying the destination so Confirm completes the click and
+        // Cancel leaves the editor exactly as it was.
+        //
+        // Gated on the *focused* draft's unsaved work, not on "a draft exists" and
+        // (since issue #35) not on "anything anywhere is unsaved": a clean draft is
+        // byte-identical to disk, so dropping it loses nothing, and a background
+        // draft this click would never touch is not a reason to ask. See
+        // `nav_category_drops_draft`.
+        if nav_category_drops_draft(cat, self.focused_draft_unsaved()) {
+            self.confirm = Some(ConfirmAction::DiscardEdits { then: DiscardThen::Nav(cat) });
+        } else {
+            self.select_nav_category(cat);
+        }
     }
 
     /// The modules-column footer band: tree toggles + Open Folder.
@@ -8548,6 +8689,31 @@ impl GuiApp {
             changed = true;
         }
 
+        // IDE Mode is opt-in. Switching it off while a module draft has unsaved
+        // edits is refused: the tab (the only way back to the draft, and to the
+        // Config-mode tree the draft locks) would be hidden with the work still open.
+        {
+            let blocked = self.general_config.enable_ide_mode && !self.unsaved_drafts.is_empty();
+            let mut on = self.general_config.enable_ide_mode;
+            if settings_toggle_row(
+                ui,
+                "Enable IDE Mode",
+                "Show the IDE Mode tab, the workbench for authoring modules. Off by default.",
+                &mut on,
+            ) && !blocked
+            {
+                self.general_config.enable_ide_mode = on;
+                changed = true;
+            }
+            if blocked {
+                ui.label(
+                    egui::RichText::new("Save or discard the unsaved module edits in IDE Mode before turning it off.")
+                        .small()
+                        .color(theme::FAINT),
+                );
+            }
+        }
+
         // Reload: [Reload Extensions] [Reload Configs]
         settings_value_row(ui, "Reload Actions", "", |ui| {
             if ui
@@ -8810,7 +8976,6 @@ impl GuiApp {
         // *Why deferred:* every closure below already holds `&mut self`, so the
         // handlers (which also need `&mut self`) can't run inline. Same pattern as
         // the `open_create` bool in `ui()`'s `ext_list` block.
-        let mut nav_action: Option<NavCategory> = None;
         let mut ide_open: Option<String> = None;
         let mut open_create = false;
         let mode = self.mode;
@@ -8828,18 +8993,10 @@ impl GuiApp {
                     Mode::Ide => open_create = self.render_ide_nav_footer(ui),
                 }
             });
-        egui::TopBottomPanel::top("nav_header")
-            .show_separator_line(false)
-            .frame(egui::Frame::NONE
-                .fill(theme::PANEL)
-                .inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 8 }))
-            .show_inside(ui, |ui| {
-                nav_action = self.render_nav_category_box(ui);
-            });
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE
                 .fill(theme::PANEL)
-                .inner_margin(egui::Margin { left: 8, right: 18, top: 0, bottom: 0 }))
+                .inner_margin(egui::Margin { left: 8, right: 18, top: 10, bottom: 0 }))
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .scroll_source(scroll_source(self.general_config.touch_mode))
@@ -8847,7 +9004,7 @@ impl GuiApp {
                         ui.add_space(4.0);
                         match mode {
                             // General Settings owns the whole nav body: the list
-                            // below the GENERAL box is EMPTY. *Why:* the tree
+                            // is EMPTY. *Why:* the tree
                             // lists config *scopes* (Global Profile / Profiles /
                             // Games) and General Settings is not one — it edits
                             // app-wide preferences. Drawing the scope tree under
@@ -8870,27 +9027,6 @@ impl GuiApp {
                     });
             });
 
-        if let Some(cat) = nav_action {
-            // The category tabs are the one route out of an open module editor
-            // that nothing else gates: the Config-mode nav tree and MODULES tree
-            // both lock while a draft is open, and Close already prompts — but the
-            // tabs sit *above* both trees and used to switch instantly, dropping a
-            // dirty draft on the floor (the frame-start guard in `ui()` discards it
-            // without a word). Prompt instead, carrying the destination so Confirm
-            // completes the click and Cancel leaves the editor exactly as it was.
-            //
-            // Gated on the *focused* draft's unsaved work, not on "a draft
-            // exists" and (since issue #35) not on "anything anywhere is
-            // unsaved": a clean draft is byte-identical to disk, so dropping it
-            // loses nothing, and a background draft this click would never touch
-            // is not a reason to ask. See `nav_category_drops_draft`.
-            if nav_category_drops_draft(cat, self.focused_draft_unsaved()) {
-                self.confirm =
-                    Some(ConfirmAction::DiscardEdits { then: DiscardThen::Nav(cat) });
-            } else {
-                self.select_nav_category(cat);
-            }
-        }
         if let Some(id) = ide_open {
             self.focus_module(id);
         }
@@ -8899,93 +9035,7 @@ impl GuiApp {
         }
     }
 
-    /// The bordered category **tab bar** that sits above the nav tree: the three
-    /// top-level destinations as three buttons side by side. Replaces the old
-    /// single `header_label("Profiles / Games")` — the destinations are now named
-    /// on screen, so what the tree below is showing is never a guess.
-    ///
-    /// *Why a horizontal tab strip and not the earlier stacked rows:* three
-    /// full-width rows plus an uppercase `GENERAL` caption spent four lines of
-    /// vertical space on navigation that the module tree needs, and read as a
-    /// list of *items* rather than as a mode switch. One row of tabs is the
-    /// conventional shape for "pick one of N views" and costs one line. The
-    /// caption is gone with it (the tabs label themselves); the border stays,
-    /// which is what still groups the three as one control.
-    ///
-    /// Border idiom copied from [`editor_card`] rather than reusing it:
-    /// `editor_card` is specialised for the manifest editor (it takes an
-    /// `IconCenterCache` and returns a `RowAction`), neither of which applies here.
-    fn render_nav_category_box(&mut self, ui: &mut egui::Ui) -> Option<NavCategory> {
-        let mut action = None;
-        // Selection is a function of BOTH axes: `mode` picks IDE vs. the two config
-        // destinations, `nav_sel` disambiguates those two.
-        // Both flags are derived from live state every frame, never cached — so
-        // ANY code path that moves `mode`/`nav_sel` (Close, the IDE tree, the exit
-        // interlock in `ui()`) is followed by the box automatically. There is no
-        // second copy of "which category is selected" that could drift.
-        let is_ide = self.mode == Mode::Ide;
-        let is_general = !is_ide && matches!(self.nav_sel, NavSel::GeneralSettings);
-        let is_games = !is_ide && !is_general;
-        let mono = self.general_config.mono_ui;
-        egui::Frame::NONE
-            .fill(theme::PANEL2)
-            .stroke(egui::Stroke::new(1.0, theme::BORDER))
-            .corner_radius(egui::CornerRadius::same(8))
-            .inner_margin(egui::Margin::symmetric(8, 8))
-            .show(ui, |ui| {
-                let avail = ui.available_width();
-                ui.set_width(avail);
-                // Equal thirds of whatever the frame leaves, minus the two gutters
-                // between them — computed, not a constant, so the tabs stay equal
-                // if the nav width or the frame margins ever move.
-                let tab_w = ((avail - 2.0 * TAB_GAP) / 3.0).max(0.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = TAB_GAP;
-                    // Order: Profiles · IDE Mode · Settings. Profiles first because
-                    // it's the app's default/startup destination (see
-                    // `GuiApp::new`'s `nav_sel` init) — landing on the leftmost tab
-                    // matches "first tab is the default" convention even though the
-                    // default is actually chosen by name, not position.
-                    // Per-tab color, applied only while that tab is selected (see
-                    // `nav_category_tab`'s doc comment): Profiles gets `COL_PROFILE`,
-                    // the same green the settings tree already uses for the Profile
-                    // scope, so the tab visually ties back to that meaning rather
-                    // than borrowing the unrelated brand accent. It reads acceptably
-                    // here — it's noticeably darker than `ACCENT` against `PANEL2`,
-                    // which if anything helps the three tabs stay distinguishable at
-                    // a glance.
-                    if nav_category_tab(ui, tab_w, is_games, "\u{f4ff}", "Profiles", mono, COL_PROFILE).clicked() {
-                        action = Some(NavCategory::GamesProfiles);
-                    }
-                    // `\u{f044}` is `theme::ICON_EDIT`, the same pencil the module
-                    // detail header uses for its Edit affordance. Reused on purpose:
-                    // both mean "author this thing". It replaced `\u{eef4}`, whose
-                    // ink is too fine to read at 11px. IDE Mode keeps the brand
-                    // accent — it's the app's primary authoring surface, and this is
-                    // the same blue the rest of the chrome already treats as "live".
-                    if nav_category_tab(ui, tab_w, is_ide, theme::ICON_EDIT, "IDE Mode", mono, theme::ACCENT).clicked() {
-                        action = Some(NavCategory::Ide);
-                    }
-                    // Cog reused verbatim from the old General Settings tree row.
-                    // `theme::DIM` (not `COL_DEFAULT`): `COL_DEFAULT` already carries
-                    // a specific, unrelated meaning in the scope palette ("no
-                    // override anywhere" — see `superdoc/ui/STYLING-GUIDE.md`), and
-                    // reusing it here for tab identity would be a confusing double
-                    // duty. `DIM` reads as deliberately neutral rather than
-                    // disabled, and — unlike `FAINT`, which the *unselected* icon
-                    // already renders in — it's visibly brighter, so selecting this
-                    // tab still reads as a state change instead of "no color at
-                    // all".
-                    if nav_category_tab(ui, tab_w, is_general, "\u{f013}", "Settings", mono, theme::DIM).clicked() {
-                        action = Some(NavCategory::GeneralSettings);
-                    }
-                });
-            });
-        ui.add_space(2.0);
-        action
-    }
-
-    /// Apply a click on the GENERAL category box.
+    /// Apply a click on a category tab ([`GuiApp::handle_tab_click`]).
     ///
     /// *`nav_sel` is untouched by IDE Mode entry/exit as of S4b* — see [`Mode`]'s
     /// doc comment. Focus is [`GuiApp::focused_module`]'s job; `nav_sel` here is
@@ -9030,6 +9080,12 @@ impl GuiApp {
                 }
             }
             NavCategory::Ide => {
+                // The one place `Mode::Ide` is entered: the tab is not drawn
+                // while the setting is off, and this keeps every other route
+                // (a confirmed discard, a future shortcut) out too.
+                if !self.general_config.enable_ide_mode {
+                    return;
+                }
                 self.mode = Mode::Ide;
                 // The preview game selector lists `self.games`, which is otherwise
                 // only refreshed on create/delete/rename. Re-read here so entering
@@ -9211,12 +9267,12 @@ impl GuiApp {
 
         let sep = icon_sep(self.general_config.mono_ui);
         let gap = if self.general_config.mono_ui { 8.0 } else { 7.0 };
-        // No General Settings row here any more — it lives *only* in the GENERAL
-        // category box above the tree (`render_nav_category_box`).
-        // *Why removed:* with the box present the row was a second, competing
-        // control for the same destination — selecting it left the box showing
-        // "Games / Profiles" while the panel showed General Settings, and picking
-        // any profile/game from the tree silently flipped the box's category. One
+        // No General Settings row here — it lives *only* in the tab bar in the
+        // title bar (`render_tab_bar`).
+        // *Why removed:* with the tab bar present the row was a second, competing
+        // control for the same destination — selecting it left the bar showing
+        // "Profiles" while the panel showed General Settings, and picking any
+        // profile/game from the tree silently flipped the bar's category. One
         // destination, one control.
         let is_global = self.nav_sel == NavSel::GlobalSettings;
         if full_selectable(ui, is_global, egui::RichText::new(format!("\u{f0ac}{sep}Global Profile")).color(COL_GLOBAL)).clicked() {
@@ -9433,25 +9489,31 @@ impl GuiApp {
 
     /// Re-scan for running game sessions about once a second (not every frame),
     /// and ask for a repaint at that cadence so a session that starts while the
-    /// window is idle still shows up. See `ritz_core::logs::scan_live`.
+    /// window is idle still shows up. See `ritz_core::logs::scan_live`. While the
+    /// log view is open the saved-log listing is refreshed on the same tick.
     fn refresh_live_sessions(&mut self, ctx: &egui::Context) {
-        if !self.standalone {
-            return; // live sessions are shown only when ritz was started on its own
-        }
         const EVERY: Duration = Duration::from_secs(1);
         if self.live_scan_at.is_none_or(|t| t.elapsed() >= EVERY) {
-            self.live_sessions = logs::scan_live(&self.paths.logs_root());
+            let root = self.paths.logs_root();
+            self.live_sessions = logs::scan_live(&root);
+            // ponytail: a read_dir per game per second, only while the log view is
+            // open; rescan only when the live set changes if it ever shows up in a
+            // profile.
+            if let Some(m) = &mut self.monitor {
+                m.set_past(logs::list_past(&root));
+            }
             self.live_scan_at = Some(Instant::now());
         }
         ctx.request_repaint_after(EVERY);
     }
 
-    /// Draw the session monitor; Back or Escape (unless a dialog is up) closes it.
+    /// Draw the log view; Escape (unless a dialog is up) closes it. The tabs in
+    /// the title bar are the other way out.
     fn render_monitor(&mut self, ctx: &egui::Context) {
         let Some(mut monitor) = self.monitor.take() else { return };
         let esc = self.confirm.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let back = monitor.show(ctx, &self.live_sessions, |a| self.game_display_name(a));
-        if !(back || esc) {
+        monitor.show(ctx, &self.live_sessions, |a| self.game_display_name(a));
+        if !esc {
             self.monitor = Some(monitor);
         }
     }
@@ -11225,11 +11287,22 @@ fn paint_logo(p: &egui::Painter, rect: egui::Rect) {
 /// with room to spare; only pathological cases ever reach the ellipsis.
 const BREADCRUMB_MAX_TEXT_W: f32 = 260.0;
 
+/// The chip's text width below which the title bar shifts the tab group right
+/// instead of shrinking the chip further (about "Settings" at 12.5px).
+const CHIP_MIN_TEXT_W: f32 = 60.0;
+
+/// The chip's horizontal padding on each side of its text.
+const CHIP_PAD_X: f32 = 12.0;
+
+/// Space kept between the title bar's left group, the tab group and the right group.
+const TITLE_GROUP_GAP: f32 = 12.0;
+
 /// The title bar's rounded name/status chip. Sizes to its text (up to
-/// [`BREADCRUMB_MAX_TEXT_W`], beyond which it elides with `…` and the full
-/// text becomes a hover tooltip) plus fixed padding — never a fixed width, so
-/// short text (e.g. `"Settings"`) doesn't leave a stub of empty chip.
-fn breadcrumb_chip(ui: &mut egui::Ui, text: &str) {
+/// `max_text_w`, at most [`BREADCRUMB_MAX_TEXT_W`], beyond which it elides with
+/// `…` and the full text becomes a hover tooltip) plus fixed padding — never a
+/// fixed width, so short text (e.g. `"Settings"`) doesn't leave a stub of empty
+/// chip. The title bar lowers `max_text_w` to make room for the tab group.
+fn breadcrumb_chip(ui: &mut egui::Ui, text: &str, max_text_w: f32) {
     // Same eliding-`LayoutJob` idiom `render_editor_header_description` uses
     // for the editor header's description line: a `Label`/`layout_no_wrap`
     // would let the galley (and so the chip) grow without bound, which is
@@ -11239,12 +11312,12 @@ fn breadcrumb_chip(ui: &mut egui::Ui, text: &str) {
         egui::FontId::proportional(12.5),
         theme::TEXT,
     );
-    job.wrap.max_width = BREADCRUMB_MAX_TEXT_W;
+    job.wrap.max_width = max_text_w;
     job.wrap.max_rows = 1;
     job.wrap.overflow_character = Some('\u{2026}');
     let galley = ui.fonts_mut(|f| f.layout_job(job));
     let elided = galley.elided;
-    let pad = egui::vec2(12.0, 4.0);
+    let pad = egui::vec2(CHIP_PAD_X, 4.0);
     let size = galley.size() + pad * 2.0;
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
     ui.painter().rect(
@@ -11282,49 +11355,59 @@ pub(crate) fn full_selectable(
     .inner
 }
 
-/// Gutter between two adjacent category tabs, in points. Tighter than the
-/// global `item_spacing.x` (7px) — see [`nav_category_tab`] for the width
-/// arithmetic this number is part of.
+/// Gutter between two adjacent tabs, in points. Tighter than the global
+/// `item_spacing.x` (7px).
 const TAB_GAP: f32 = 4.0;
 
-/// Text size for a category tab's glyph + label, in points.
+/// Width of every tab in the title bar, in points. Fixed, so the tab group is
+/// the same width whatever the labels say and the active tab never reflows it.
 ///
-/// **This number is measured, not chosen.** The nav column is a fixed
-/// [`NAV_W`] 280px; the header frame's 16px side margins and the category
-/// frame's 8px inner margins leave **232px** for three tabs, i.e. `(232 −
-/// 2×`[`TAB_GAP`]`) / 3 ≈ 74.7px` each. Worst case is `mono_ui` (the default),
-/// where Geist Mono makes every glyph 0.6em wide and all three labels are
-/// exactly 8 characters:
+/// **Measured against the worst case**, `mono_ui` (Geist Mono, 0.6em per glyph):
+/// at [`TAB_TEXT_SIZE`] 11px glyph + gap + 8 characters ("Profiles", "IDE Mode",
+/// "Settings", "Logs (2)") is about 6.6 + 7 + 53 = 67px, and "Logs (12)" (9
+/// characters) about 73px. 80px fits both with slack; a count of 100 or more
+/// (10 characters, about 80px) would sit tight.
+const TAB_W: f32 = 80.0;
+
+/// Padding between the tab group's border and its tabs, border width included.
+const TAB_BAR_PAD: f32 = 5.0;
+
+/// Text size for a tab's glyph + label, in points. 11px is the existing
+/// `TextStyle::Small` step; it is what fitted three tabs into the old 280px nav
+/// column and the look was kept when the bar moved to the title bar.
 ///
-/// | size | glyph + gap + label (mono) | fits 74.7px? |
-/// |------|----------------------------|--------------|
-/// | 13px (Body)  | 8 + 8 + 64 = **80px** | no — clips |
-/// | 12px         | 7 + 7 + 56 = **70px** | only just — 4.7px total slack |
-/// | 11px (Small) | 6 + 7 + 48 = **61px** | yes — 13.7px slack |
-///
-/// So 11px, which is also an existing step of the type scale
-/// (`TextStyle::Small`) rather than an invented size. *Consequence worth
-/// knowing:* the fit is driven by the **label length**, not by this size — any
-/// label longer than 8 characters clips again, so the three labels cannot grow
-/// without revisiting this table.
-///
-/// *Why not icon-only with tooltips,* which would fit at full 13px: a tooltip
-/// is not discoverable, and top-level navigation is exactly where a first-time
-/// reader should not have to hover to find out where a button goes.
+/// *Why not icon-only with tooltips:* a tooltip is not discoverable, and
+/// top-level navigation is exactly where a first-time reader should not have to
+/// hover to find out where a button goes.
 const TAB_TEXT_SIZE: f32 = 11.0;
 
-/// One tab of the nav's category bar: `glyph` + `label`, centered in a cell of
+/// Width of the title bar's tab group (border, padding and `n` tabs).
+fn tab_group_width(n: usize) -> f32 {
+    n as f32 * TAB_W + n.saturating_sub(1) as f32 * TAB_GAP + 2.0 * TAB_BAR_PAD
+}
+
+/// Left edge of the title bar's tab group: centred on `centre` (the window's
+/// centre line) when it fits between `min_x` (the end of the left group with its
+/// chip at minimum size, plus gap) and `max_x` (the start of the right group,
+/// minus gap); otherwise shifted just enough to stay inside. The right limit wins
+/// if the two cannot both hold: the tabs never cover the right-hand buttons, the
+/// chip is what gets squeezed (its text cap follows from the returned x).
+fn tab_group_x(centre: f32, group_w: f32, min_x: f32, max_x: f32) -> f32 {
+    (centre - group_w / 2.0).max(min_x).min(max_x - group_w)
+}
+
+/// One tab of the title bar's tab group: `glyph` + `label`, centered in a cell of
 /// exactly `tab_w` points.
 ///
 /// *Why hand-painted instead of [`full_selectable`],* which the stacked-row
 /// version used: `full_selectable` is `top_down_justified`, i.e. deliberately
-/// full-width — the wrong primitive once three of these have to share one row.
+/// full-width — the wrong primitive once several of these have to share one row.
 /// Its selection fill is also a plain rounded rect, which in a horizontal strip
 /// reads as "one cell is slightly lighter" rather than "this is the open tab".
 ///
 /// Selected state therefore layers two cues, both derived from `accent` (the
-/// tab's own color — `ACCENT` for IDE Mode, a scope/neutral color for the
-/// other two, see `render_nav_category_box`):
+/// tab's own color — `ACCENT` for Logs and IDE Mode, a scope/neutral color for
+/// the other two, see `GuiApp::render_tab_bar`):
 ///
 /// - **fill/border**: `theme::selection_tint(accent)` — the same ~16%/~42%
 ///   tint formula `SEL`/`SELBD` are hand-expanded from, applied to whichever
@@ -12753,7 +12836,6 @@ mod tests {
             text_buffers: HashMap::new(),
             multi_edit: HashMap::new(),
             launch_mode: false,
-            standalone: false,
             outcome: Arc::new(Mutex::new(EditOutcome::Continue)),
             detect: None,
             nav_sel: NavSel::Game("42".to_string()),
@@ -13707,6 +13789,54 @@ mod tests {
         assert_eq!(app.mode, Mode::Config, "the click is still applied");
         assert_eq!(app.nav_sel, NavSel::GeneralSettings);
         assert_eq!(app.focused_module, None, "only focus is cleared");
+    }
+
+    /// The tab group sits on the window's centre line when it fits, else shifts
+    /// just enough; the right group's limit wins over the left one.
+    #[test]
+    fn tab_group_x_centres_then_shifts_just_enough() {
+        let (centre, w) = (470.0, 340.0); // a 940 px window
+        // Fits between the groups: exactly centred.
+        assert_eq!(tab_group_x(centre, w, 200.0, 800.0), 300.0);
+        // The left group reaches past the centred spot: pushed right by the overlap.
+        assert_eq!(tab_group_x(centre, w, 320.0, 800.0), 320.0);
+        // The right group starts inside the centred spot: pulled left.
+        assert_eq!(tab_group_x(centre, w, 200.0, 600.0), 260.0);
+        // Cannot fit at all: the tabs stay clear of the right group.
+        assert_eq!(tab_group_x(centre, w, 400.0, 600.0), 260.0);
+    }
+
+    /// Logs opens the log view and touches nothing else; a category tab closes
+    /// it (just that, when its category is already underneath); IDE Mode cannot
+    /// be entered while the setting is off.
+    #[test]
+    fn logs_tab_and_category_tabs_and_ide_setting() {
+        let mut app = test_app();
+        app.nav_sel = NavSel::GeneralSettings;
+        app.handle_tab_click(TabClick::Logs);
+        assert!(app.monitor.is_some());
+        assert_eq!((app.mode, &app.nav_sel), (Mode::Config, &NavSel::GeneralSettings));
+        assert!(app.confirm.is_none(), "opening Logs raises no guard");
+
+        // The category underneath: closes the view and nothing else.
+        app.handle_tab_click(TabClick::Category(NavCategory::GeneralSettings));
+        assert!(app.monitor.is_none());
+        assert_eq!(app.nav_sel, NavSel::GeneralSettings);
+
+        // Another category: closes the view, then performs its normal action.
+        app.handle_tab_click(TabClick::Logs);
+        app.handle_tab_click(TabClick::Category(NavCategory::GamesProfiles));
+        assert!(app.monitor.is_none());
+        assert!(matches!(app.nav_sel, NavSel::Game(_)));
+
+        // IDE Mode is opt-in.
+        assert!(!app.general_config.enable_ide_mode);
+        app.handle_tab_click(TabClick::Category(NavCategory::Ide));
+        assert_eq!(app.mode, Mode::Config);
+        app.general_config.enable_ide_mode = true;
+        app.handle_tab_click(TabClick::Category(NavCategory::Ide));
+        assert_eq!(app.mode, Mode::Ide);
+        assert!(app.category_active(NavCategory::Ide) && !app.category_active(NavCategory::GamesProfiles));
     }
 
     /// **Issue #35, the milder `GamesProfiles` version.** Its destination drops

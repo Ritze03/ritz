@@ -107,15 +107,15 @@ fn parse_dated(name: &str) -> Option<(String, u32)> {
     }
 }
 
-/// Keep the newest `keep` dated logs in `dir` and delete the rest, except a
-/// file a *live* `current*.log` points to. `None` ("No limit") deletes nothing.
-/// Call it after creating the new session file so the count includes it.
-/// Ordering is by file name (launch time), not mtime.
-pub fn prune(dir: &Path, keep: Option<usize>) {
-    let Some(keep) = keep else { return };
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    let mut dated: Vec<((String, u32), OsString)> = vec![];
-    let mut live: HashSet<OsString> = HashSet::new();
+/// A dated log's sort key `(stamp, counter)` and file name.
+type Dated = ((String, u32), OsString);
+
+/// One pass over a game's log dir: its dated logs as `((stamp, counter), name)`,
+/// newest first, and the file names a *live* `current*.log` points to.
+fn scan_dir(dir: &Path) -> (Vec<Dated>, HashSet<OsString>) {
+    let mut dated = vec![];
+    let mut live = HashSet::new();
+    let Ok(rd) = fs::read_dir(dir) else { return (dated, live) };
     for entry in rd.flatten() {
         let name = entry.file_name();
         let Some(s) = name.to_str() else { continue };
@@ -128,11 +128,49 @@ pub fn prune(dir: &Path, keep: Option<usize>) {
         }
     }
     dated.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+    (dated, live)
+}
+
+/// Keep the newest `keep` dated logs in `dir` and delete the rest, except a
+/// file a *live* `current*.log` points to. `None` ("No limit") deletes nothing.
+/// Call it after creating the new session file so the count includes it.
+/// Ordering is by file name (launch time), not mtime.
+pub fn prune(dir: &Path, keep: Option<usize>) {
+    let Some(keep) = keep else { return };
+    let (dated, live) = scan_dir(dir);
     for (_, name) in dated.into_iter().skip(keep) {
         if !live.contains(&name) {
             let _ = fs::remove_file(dir.join(name));
         }
     }
+}
+
+/// A saved (not running) session log found by [`list_past`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastLog {
+    pub appid: String,
+    pub session: PathBuf,
+}
+
+/// Every dated session log under `root/<appid>/` that no live `current*.log`
+/// points to, newest first across all games (by file name, i.e. launch time;
+/// ties by appid). `current*` links and files not named like a session are
+/// ignored.
+pub fn list_past(root: &Path) -> Vec<PastLog> {
+    let mut all: Vec<((String, u32), String, PathBuf)> = vec![];
+    let Ok(games) = fs::read_dir(root) else { return vec![] };
+    for game in games.flatten() {
+        let dir = game.path();
+        let appid = game.file_name().to_string_lossy().into_owned();
+        let (dated, live) = scan_dir(&dir);
+        for (key, name) in dated {
+            if !live.contains(&name) {
+                all.push((key, appid.clone(), dir.join(name)));
+            }
+        }
+    }
+    all.sort_by(|a, b| (&b.0, &a.1).cmp(&(&a.0, &b.1)));
+    all.into_iter().map(|(_, appid, session)| PastLog { appid, session }).collect()
 }
 
 /// A running game session found by [`scan_live`].
@@ -310,6 +348,37 @@ mod tests {
             pid: std::process::id(),
         };
         assert_eq!(found, [want("111"), want("111")]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_past_is_newest_first_and_skips_live_links_and_foreign_files() {
+        let root = tmp("past");
+        let (g1, g2) = (root.join("111"), root.join("222"));
+        fs::create_dir_all(&g1).unwrap();
+        fs::create_dir_all(&g2).unwrap();
+        let old = session(&g1, "2026-01-01_00-00-00.log", DEAD_PID);
+        let live = session(&g1, "2026-01-03_00-00-00.log", std::process::id());
+        let mid = session(&g2, "2026-01-02_00-00-00.log", DEAD_PID);
+        let mid2 = session(&g2, "2026-01-02_00-00-00_2.log", DEAD_PID);
+        symlink(&live, g1.join("current.log")).unwrap();
+        // A dead session's link, a stray file and a loose file in the root: not listed.
+        let gone = session(&g2, "2026-01-04_00-00-00.log", DEAD_PID);
+        symlink(&gone, g2.join("current.log")).unwrap();
+        fs::write(g2.join("notes.txt"), "x").unwrap();
+        fs::write(root.join("2026-01-09_00-00-00.log"), "x").unwrap();
+
+        let got: Vec<(String, PathBuf)> =
+            list_past(&root).into_iter().map(|p| (p.appid, p.session)).collect();
+        assert_eq!(
+            got,
+            [
+                ("222".to_string(), gone),
+                ("222".to_string(), mid2),
+                ("222".to_string(), mid),
+                ("111".to_string(), old),
+            ]
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

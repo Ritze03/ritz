@@ -2,6 +2,30 @@
 
 The right-hand WYSIWYG preview column of `Mode::Ide`, the "Preview against" game selector, and how the column resolves its specs. Part of the [settings GUI](settings-gui.md); the scratch layer is on [ide-preview-scratch-layer.md](ide-preview-scratch-layer.md), buffer keys on [ide-preview-buffer-keys.md](ide-preview-buffer-keys.md), the design record in [brainstorm/ide-mode.md](../brainstorm/ide-mode.md).
 
+## IDE Mode is opt-in (2026-11-28)
+
+General setting **Enable IDE Mode** (`crates/ritz-core/src/config.rs:GeneralConfig::enable_ide_mode`,
+`general.json` key `EnableIdeMode`, default **off**, serde default so old files load as off;
+row in `GuiApp::render_general_settings_panel`). *Why:* the user wants IDE Mode hidden by
+default so it does not confuse regular users.
+
+- Off: `GuiApp::render_tab_bar` does not draw the **IDE Mode** tab (the title-bar group is
+  three tabs wide, see [nav-category-tab-bar.md](nav-category-tab-bar.md)).
+- **The only way into `Mode::Ide`** is `GuiApp::select_nav_category(NavCategory::Ide)`, reached
+  from the tab (`handle_tab_click`) or a confirmed discard (`apply_discard_edits`). It returns
+  early while the setting is off, so no other route can enter. Checked and found nothing else:
+  no keyboard shortcut switches mode (Ctrl+R and Ctrl+S only act inside the current mode),
+  `GuiApp::new` always starts in `Mode::Config`, `focus_module` and the fork/create/rename
+  paths that set `focused_module` are reachable only from IDE-mode UI or from
+  `select_nav_category(Ide)`, and there is no "edit module" button in Config mode.
+- The setting lives under Settings, so the user is never in IDE mode while toggling it.
+  *Switching it off with unsaved drafts is refused* (the toggle ignores the click and a note
+  says to save or discard first): the cheapest safe option. Hiding the tab with work open
+  would strand the draft, and the Config-mode nav tree stays locked while any draft is
+  unsaved, so the user could not even leave the stuck state. The window-close guard is
+  unchanged. An external edit of `general.json` reloaded with Ctrl+R while in IDE mode can
+  still switch it off underneath; the Profiles / Settings tabs remain, so nothing is stuck.
+
 ## IDE-mode preview column (`GuiApp::render_ide_preview_panel`)
 
 The right-hand `ide_preview` `SidePanel` in `Mode::Ide`: a WYSIWYG render of the module

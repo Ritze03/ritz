@@ -24,7 +24,7 @@ The settings GUI is documented one topic per page.
 **Navigation**
 
 - [settings-navigation.md](settings-navigation.md) — the navigation panel: body, bottom band, `NavSel`, tree rows, the "Global Profile" label.
-- [nav-category-tab-bar.md](nav-category-tab-bar.md) — the category tab bar (Profiles / IDE Mode / Settings) at the top of the nav panel.
+- [nav-category-tab-bar.md](nav-category-tab-bar.md) — the category tab bar (Profiles / Logs / IDE Mode / Settings) in the middle of the title bar.
 - [module-tree.md](module-tree.md) — which modules each screen lists (`cur_specs`) and the module tree.
 
 **Config field editing**

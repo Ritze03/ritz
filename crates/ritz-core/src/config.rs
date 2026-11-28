@@ -114,6 +114,10 @@ pub struct GeneralConfig {
     /// Dated session logs kept per game.
     #[serde(rename = "LogRetention", default)]
     pub log_retention: LogRetention,
+    /// Show the IDE Mode tab (module authoring). Off by default so regular
+    /// users are not confused by it.
+    #[serde(rename = "EnableIdeMode", default)]
+    pub enable_ide_mode: bool,
 }
 
 impl Default for GeneralConfig {
@@ -130,6 +134,7 @@ impl Default for GeneralConfig {
             show_field_inheritance: true,
             games_sorting: GamesSorting::default(),
             log_retention: LogRetention::default(),
+            enable_ide_mode: false,
         }
     }
 }
@@ -876,6 +881,14 @@ mod tests {
         assert_eq!(g.log_retention.limit(), Some(10));
         let g: GeneralConfig = serde_json::from_str(r#"{"LogRetention":"Unlimited"}"#).unwrap();
         assert_eq!(g.log_retention.limit(), None);
+    }
+
+    #[test]
+    fn enable_ide_mode_defaults_off_and_loads_from_old_general_json() {
+        let g: GeneralConfig = serde_json::from_str("{}").unwrap();
+        assert!(!g.enable_ide_mode && !GeneralConfig::default().enable_ide_mode);
+        let g: GeneralConfig = serde_json::from_str(r#"{"EnableIdeMode":true}"#).unwrap();
+        assert!(g.enable_ide_mode);
     }
 
     #[test]
