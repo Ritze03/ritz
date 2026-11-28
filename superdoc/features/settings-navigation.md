@@ -79,14 +79,6 @@ The header's category tab bar (the first element of the panel) is documented in 
   slot 1–10, via `crate::gui::GuiApp::assign_pin`) and **Games**. `+ Add profile` /
   `+ Add game` switch the bottom band into a create-name form
   (`GuiApp::creating_profile` / `GuiApp::creating_game`).
-- **Running rows** — while a game session is live (found by `GuiApp::refresh_live_sessions`),
-  `GuiApp::render_nav_tree` adds a "Running" caption plus one accent-coloured row per
-  session above the Global Profile row (Config mode only; IDE mode's nav is the module
-  tree). Standalone only (never in the editor opened during a game launch). Clicking one
-  opens the full-window session monitor on that session and leaves the nav selection alone.
-  See [session-logs.md](session-logs.md). *Why the top of the tree:* a running game is the one
-  thing that is time-sensitive, and the row is absent when nothing runs, so it costs no
-  space the rest of the time.
 - **Games order** follows the `GamesSorting` app setting (see
   [settings-window.md](settings-window.md)): *Last Played* (default) lists the most
   recently launched game first, then never-played games alphabetically; *Alphabetically*

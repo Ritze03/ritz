@@ -132,17 +132,13 @@ impl LogView {
 }
 
 /// The monitor's state: which session is selected and its tail.
+#[derive(Default)]
 pub struct Monitor {
     selected: Option<LiveSession>,
     view: Option<LogView>,
 }
 
 impl Monitor {
-    /// `selected` = a session to preselect; `None` picks the first live one.
-    pub fn new(selected: Option<LiveSession>) -> Self {
-        Self { selected, view: None }
-    }
-
     /// Draw the whole view (session list + log) below the title bar. `live` is
     /// the latest scan; `name_of` maps an app id to its display name. Returns
     /// true when the user pressed Back.

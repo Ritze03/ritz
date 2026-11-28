@@ -11,6 +11,10 @@ How the settings window is put together: the two modes, the title bar, the `Mode
   closing. `run_manager` also sets `standalone` (the argument of `run`), which enables the
   live-session UI, see [session-logs.md](session-logs.md). Both build a `crates/ritz-app/src/gui.rs:GuiApp` via
   `crates/ritz-app/src/gui.rs:GuiApp::new` and hand it to `eframe::run_native`.
+- **Window size** — opens at 1280x800 with a minimum of 940x650 (`gui.rs:run`'s
+  `ViewportBuilder`). *Why 940 wide:* the user asked for the window to fit split screen (half of
+  a 1920 px screen) on 1080p; it was 1200 before. Fixed-width panels (`NAV_W` = 280 each for the
+  nav and, in IDE mode, the module list) eat into it.
 - **State** — `GuiApp` (`crates/ritz-app/src/gui.rs:GuiApp`, struct at line ~101) holds:
   loaded extension specs (`all_specs` = every extension, `cur_specs` = the modules the
   **current screen** lists — see [Which modules a screen lists](module-tree.md#which-modules-a-screen-lists-cur_specs)), the current
@@ -94,7 +98,9 @@ hover tooltip when elided. The chip has never been clickable (`Sense::hover` onl
 mode, so this didn't need a click-behavior decision.
 
 *Right-hand controls:* in launch mode the right side holds Launch Game / Cancel Launch; when
-the GUI is standalone (`run_manager`) it holds the "Monitor Running Sessions (N)" button that
+the GUI is standalone (`run_manager`) it holds the "Monitor Running Sessions (N)" button (shown only while a session is live or the
+monitor is open; *Why:* the user asked for it hidden when nothing runs; always a
+`theme::primary_button`, accent blue; *Why:* the user asked for it blue) that
 toggles the full-window session monitor ([session-logs.md](session-logs.md)). The two never
 coexist. While the monitor is open `GuiApp::ui` renders only the title bar and the monitor
 below it (no panels of the layout below).

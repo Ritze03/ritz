@@ -489,7 +489,9 @@ pub fn run(
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([1200.0, 650.0]),
+            // Minimum width was 1200.0; decreased to 940.0 so the window fits split
+            // screen (half of a 1920 px wide screen) on 1080p.
+            .with_min_inner_size([940.0, 650.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -713,7 +715,8 @@ pub struct GuiApp {
     /// than restoring the offset of the previous one.
     inheritance_open_seq: u64,
     /// Running game sessions found by the last scan of `logs/*/current*.log`
-    /// (see [`GuiApp::refresh_live_sessions`]); listed under "Running" in the nav.
+    /// (see [`GuiApp::refresh_live_sessions`]); feeds the title-bar count and the
+    /// session monitor's session list.
     live_sessions: Vec<LiveSession>,
     /// When `live_sessions` was last refreshed; the scan runs about once a second.
     live_scan_at: Option<Instant>,
@@ -6978,7 +6981,9 @@ impl GuiApp {
                                 }
                             },
                         );
-                    } else if self.standalone {
+                    } else if self.standalone && (!self.live_sessions.is_empty() || self.monitor.is_some()) {
+                        // Hidden when nothing runs, unless the monitor is open (keeps
+                        // the toggle while the view shows a just-ended session).
                         // Only one of the two can be set, so the right-hand side is
                         // free here: Launch/Cancel (launch mode) never coexist with
                         // this button. The OS draws the window buttons, not this bar.
@@ -6986,13 +6991,8 @@ impl GuiApp {
                             let label =
                                 format!("Monitor Running Sessions ({})", self.live_sessions.len());
                             let open = self.monitor.is_some();
-                            let button = if open {
-                                theme::primary_button(label) // pressed look: click again to leave
-                            } else {
-                                theme::secondary_button(label)
-                            };
-                            if ui.add(button).clicked() {
-                                self.monitor = if open { None } else { Some(Monitor::new(None)) };
+                            if ui.add(theme::primary_button(label)).clicked() {
+                                self.monitor = if open { None } else { Some(Monitor::default()) };
                             }
                         });
                     }
@@ -9206,7 +9206,6 @@ impl GuiApp {
             SelectGame(String, String), // appid, name
             StartCreateProfile,
             StartCreateGame,
-            OpenRunning(usize), // index into `live_sessions`
         }
         let mut action: Option<NavAction> = None;
 
@@ -9219,21 +9218,6 @@ impl GuiApp {
         // "Games / Profiles" while the panel showed General Settings, and picking
         // any profile/game from the tree silently flipped the box's category. One
         // destination, one control.
-        // Running sessions (live `current*.log` found by `refresh_live_sessions`),
-        // one row per session, above everything else: clicking opens the session
-        // monitor on it. Absent when nothing is running (and always when not
-        // standalone, since nothing is scanned then).
-        if !self.live_sessions.is_empty() {
-            ui.label(theme::header_label("Running"));
-            for (i, s) in self.live_sessions.iter().enumerate() {
-                let name = self.game_display_name(&s.appid);
-                let label = egui::RichText::new(format!("\u{f04b}{sep}{name}")).color(theme::ACCENT);
-                if full_selectable(ui, false, label).on_hover_text("Open in the session monitor").clicked() {
-                    action = Some(NavAction::OpenRunning(i));
-                }
-            }
-            ui.add_space(6.0);
-        }
         let is_global = self.nav_sel == NavSel::GlobalSettings;
         if full_selectable(ui, is_global, egui::RichText::new(format!("\u{f0ac}{sep}Global Profile")).color(COL_GLOBAL)).clicked() {
             action = Some(NavAction::SelectGlobal);
@@ -9415,12 +9399,6 @@ impl GuiApp {
             // than leave one, and `StartCreateProfile` in particular must keep
             // `duplicating_preset`, which the "Duplicate profile" context-menu
             // item sets just before raising this same creating_profile flag.
-            Some(NavAction::OpenRunning(i)) => {
-                // Opens the monitor only: nav selection and drafts stay untouched.
-                if let Some(s) = self.live_sessions.get(i).cloned() {
-                    self.monitor = Some(Monitor::new(Some(s)));
-                }
-            }
             Some(NavAction::StartCreateProfile) => {
                 self.creating_profile = true;
                 self.creating_game = false;

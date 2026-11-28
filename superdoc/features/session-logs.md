@@ -104,17 +104,18 @@ Steam's console keeps working.
   (`crates/ritz-app/src/gui.rs:GuiApp::render_nav_settings`, `NavSel::Game` arm), directly
   above Delete Game, i.e. below the AppID/Name/Profile rows. It creates the game's log dir
   if missing and opens it with `xdg-open`, like the module-folder button.
-- **Running entries** — `GuiApp::refresh_live_sessions` rescans `logs/*/current*.log` about
-  once a second (`logs::scan_live`; not every frame) and requests a repaint at that rate.
-  `GuiApp::render_nav_tree` lists each live session as a "Running" row (play glyph, accent
-  colour, game name) above the Global Profile row, in Config mode only. Clicking one opens
-  the session monitor on that session. It does **not** change the nav selection, so it can
-  neither switch games nor trip an unsaved-changes guard (the rows still sit inside the
-  `nav_live` gate and grey out while drafts are unsaved).
+- **Live-session scan** — `GuiApp::refresh_live_sessions` rescans `logs/*/current*.log` about
+  once a second (`logs::scan_live`; not every frame) and requests a repaint at that rate. The
+  result feeds the title-bar count and the monitor's session list.
+  *Why no nav rows:* "Running" rows in the nav tree were removed at the user's request, so the
+  title-bar button is the single entry point to the monitor.
 - **Monitor Running Sessions** — a button at the right of the title bar
   (`GuiApp::render_title_bar`, `standalone` branch), labelled with the live count, e.g.
-  "Monitor Running Sessions (2)". It toggles the monitor and is always clickable; it is drawn
-  as a primary button while the monitor is open. It shares the title bar's right side with
+  "Monitor Running Sessions (2)". It toggles the monitor. It is shown only while a session is live or the monitor is open
+  (`standalone && (!live_sessions.is_empty() || monitor.is_some())`); the second part keeps
+  the toggle when the last session just ended. *Why:* the user asked for it hidden when nothing
+  runs. It is always
+  a `theme::primary_button` (accent blue), open or closed. *Why:* the user asked for a blue button. It shares the title bar's right side with
   Launch/Cancel, but the two never coexist (launch mode is never standalone).
 - **Session monitor** — `crates/ritz-app/src/log_view.rs:Monitor`, held in `GuiApp::monitor`
   and drawn by `GuiApp::render_monitor`. It replaces everything below the title bar (no nav,
@@ -126,8 +127,8 @@ Steam's console keeps working.
   - **Session list** — a left column (`Monitor::show`, width `NAV_W`) with one selectable
     row per session: game name, then `<app id> · <session file stem>`. The file stem is the
     launch time, so two sessions of one game are told apart. Chosen over top tabs because
-    the rows carry two lines and the count is unbounded. Opened from the button it selects
-    the first live session; opened from a Running row, that row's session. Switching replaces
+    the rows carry two lines and the count is unbounded. It starts with
+    the first live session selected. Switching replaces
     the tailed file (`LogView`, new scroll id so it starts at the bottom).
   - **Reconcile** — `log_view.rs:monitor_rows` merges each ~1 s scan into the list. A selected
     session that has ended stays listed (dimmed, marked "ended") at its place and stays
@@ -142,7 +143,7 @@ Steam's console keeps working.
 - **Standalone only** — `GuiApp::standalone` is set only by `gui.rs:run_manager` (ritz started
   on its own, via the `standalone` argument of `gui::run`). When false (the editor opened from
   the splash during a game launch, or `--edit`), `refresh_live_sessions` returns without
-  scanning, so the Running rows, the title-bar button and the monitor never appear.
+  scanning, so the title-bar button and the monitor never appear.
   *Why:* the user asked that live logs show only when ritz is launched on its own, not in the
   editor opened during a game launch. `launch_mode` was not reused because `--edit` without
   `--launch` also has it false, yet is not the manager.
@@ -165,5 +166,5 @@ Steam's console keeps working.
 ## Related links
 
 - [Process Supervisor](process-supervisor.md) — where capture hooks into spawn and the loop.
-- [Navigation panel](settings-navigation.md) — the Open Logs button and Running rows.
+- [Navigation panel](settings-navigation.md) — the Open Logs button.
 - [Settings window](settings-window.md) — the Log Retention row.
