@@ -283,7 +283,7 @@ fn cmd_edit(args: &[String]) -> Result<i32> {
         .map(|g| g.game.name)
         .unwrap_or_else(|| appid.clone());
 
-    let outcome = gui::run(&ctx, &appid, &name, game_command, launch_mode)?;
+    let outcome = gui::run(&ctx, &appid, &name, game_command, launch_mode, false)?;
     Ok(match outcome {
         gui::EditOutcome::Continue => 0,
         gui::EditOutcome::Cancel => 1,

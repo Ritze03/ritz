@@ -82,8 +82,9 @@ The header's category tab bar (the first element of the panel) is documented in 
 - **Running rows** — while a game session is live (found by `GuiApp::refresh_live_sessions`),
   `GuiApp::render_nav_tree` adds a "Running" caption plus one accent-coloured row per
   session above the Global Profile row (Config mode only; IDE mode's nav is the module
-  tree). Clicking one selects that game and opens its live log window. See
-  [session-logs.md](session-logs.md). *Why the top of the tree:* a running game is the one
+  tree). Standalone only (never in the editor opened during a game launch). Clicking one
+  opens the full-window session monitor on that session and leaves the nav selection alone.
+  See [session-logs.md](session-logs.md). *Why the top of the tree:* a running game is the one
   thing that is time-sensitive, and the row is absent when nothing runs, so it costs no
   space the rest of the time.
 - **Games order** follows the `GamesSorting` app setting (see

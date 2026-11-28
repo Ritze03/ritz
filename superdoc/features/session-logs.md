@@ -2,8 +2,8 @@
 
 Every launch ritz supervises writes a **session log**: a header describing exactly what
 ritz did, the game's combined stdout/stderr, ritz's own event lines, and a footer. The
-settings GUI can open the log folder and attach a live, auto-scrolling view to a running
-session. Part of the [process supervisor](process-supervisor.md) flow.
+settings GUI can open the log folder and, when started on its own, monitor running
+sessions in a live, auto-scrolling full-window view. Part of the [process supervisor](process-supervisor.md) flow.
 
 *Why it exists:* before this, the game ran with inherited stdio and nothing was kept, so
 a crash or a hard lock left no trace of what ritz launched or what the game said.
@@ -107,19 +107,51 @@ Steam's console keeps working.
 - **Running entries** — `GuiApp::refresh_live_sessions` rescans `logs/*/current*.log` about
   once a second (`logs::scan_live`; not every frame) and requests a repaint at that rate.
   `GuiApp::render_nav_tree` lists each live session as a "Running" row (play glyph, accent
-  colour, game name) above the Global Profile row, in Config mode only. Clicking it selects
-  that game (if it is a saved game) and opens the live log window.
-- **Live log window** — `crates/ritz-app/src/log_view.rs:LogView`: a read-only, monospace,
-  scrollable `egui::Window` that re-reads the file from the last offset every 500 ms
-  (`request_repaint_after`), sticks to the bottom until the user scrolls up, and keeps the
-  last ~1 MiB in memory (lossy UTF-8; ritz's own lines in the accent colour). It shows the
-  file path and an Open Folder button. When the session ends it does one last read, keeps
-  the content and shows "Session ended".
+  colour, game name) above the Global Profile row, in Config mode only. Clicking one opens
+  the session monitor on that session. It does **not** change the nav selection, so it can
+  neither switch games nor trip an unsaved-changes guard (the rows still sit inside the
+  `nav_live` gate and grey out while drafts are unsaved).
+- **Monitor Running Sessions** — a button at the right of the title bar
+  (`GuiApp::render_title_bar`, `standalone` branch), labelled with the live count, e.g.
+  "Monitor Running Sessions (2)". It toggles the monitor and is always clickable; it is drawn
+  as a primary button while the monitor is open. It shares the title bar's right side with
+  Launch/Cancel, but the two never coexist (launch mode is never standalone).
+- **Session monitor** — `crates/ritz-app/src/log_view.rs:Monitor`, held in `GuiApp::monitor`
+  and drawn by `GuiApp::render_monitor`. It replaces everything below the title bar (no nav,
+  no settings panels): an early branch in `GuiApp::ui` renders only the monitor, the confirm
+  dialog and the pending-close send, then returns. Not an OS-level fullscreen. Back (button
+  at the top of the session list, or Escape unless a confirm dialog is up) closes it.
+  Nothing of the normal view is touched while it is open, so closing it restores exactly the
+  previous selection, mode and unsaved edits; it goes through no navigation path.
+  - **Session list** — a left column (`Monitor::show`, width `NAV_W`) with one selectable
+    row per session: game name, then `<app id> · <session file stem>`. The file stem is the
+    launch time, so two sessions of one game are told apart. Chosen over top tabs because
+    the rows carry two lines and the count is unbounded. Opened from the button it selects
+    the first live session; opened from a Running row, that row's session. Switching replaces
+    the tailed file (`LogView`, new scroll id so it starts at the bottom).
+  - **Reconcile** — `log_view.rs:monitor_rows` merges each ~1 s scan into the list. A selected
+    session that has ended stays listed (dimmed, marked "ended") at its place and stays
+    selected, showing its content and "Session ended", until the user picks another or
+    leaves; the view never jumps to another session on its own. With nothing live it shows
+    "No running sessions".
+  - **Log pane** — `log_view.rs:LogView`: read-only, monospace, scrollable, re-reads the file
+    from the last offset every 500 ms (`request_repaint_after`), sticks to the bottom until
+    the user scrolls up, and keeps the last ~1 MiB in memory (lossy UTF-8; ritz's own lines
+    in the accent colour). It shows the file path and an Open Folder button. When the session
+    ends it does one last read, keeps the content and shows "Session ended".
+- **Standalone only** — `GuiApp::standalone` is set only by `gui.rs:run_manager` (ritz started
+  on its own, via the `standalone` argument of `gui::run`). When false (the editor opened from
+  the splash during a game launch, or `--edit`), `refresh_live_sessions` returns without
+  scanning, so the Running rows, the title-bar button and the monitor never appear.
+  *Why:* the user asked that live logs show only when ritz is launched on its own, not in the
+  editor opened during a game launch. `launch_mode` was not reused because `--edit` without
+  `--launch` also has it false, yet is not the manager.
+- *Why full-window rather than a floating window:* the user asked for the log to open in the
+  full window and to pick which session to watch there; a floating window over the settings
+  was the first version and was replaced entirely.
 - No IPC: attach is a file tail plus a pid check. Config edits already reach a running game
   through the supervisor's mtime reload ([process-supervisor.md](process-supervisor.md)),
-  so there is nothing else to send. The same `GuiApp` code serves the in-game editor, so
-  the Running list and window work there too; the primary use is the GUI started outside a
-  game (`gui.rs:run_manager`).
+  so there is nothing else to send.
 
 ## Options
 
@@ -128,7 +160,7 @@ Steam's console keeps working.
 | `LogRetention` (`general.json`, GUI "Log Retention") | 10 | Dated logs kept per game: 10 / 20 / 50 / 100 / No limit. |
 | `MAX_LOG_BYTES` (const) | 50 MB | Game output written per session file. |
 | `READER_GRACE` (const) | 2 s | Wait for the reader after the child exits. |
-| `log_view.rs:MAX_BYTES` (const) | 1 MiB | Memory kept by the live viewer. |
+| `log_view.rs:MAX_BYTES` (const) | 1 MiB | Memory kept by the monitor's log pane. |
 
 ## Related links
 

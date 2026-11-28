@@ -8,7 +8,8 @@ How the settings window is put together: the two modes, the title bar, the `Mode
   first saved game (or a scratch config); `crates/ritz-app/src/gui.rs:run` opens it
   focused on a specific game and, in *launch mode* (`launch_mode: true`, set when opened
   from the splash screen), shows Launch/Cancel actions in the title bar instead of just
-  closing. Both build a `crates/ritz-app/src/gui.rs:GuiApp` via
+  closing. `run_manager` also sets `standalone` (the argument of `run`), which enables the
+  live-session UI, see [session-logs.md](session-logs.md). Both build a `crates/ritz-app/src/gui.rs:GuiApp` via
   `crates/ritz-app/src/gui.rs:GuiApp::new` and hand it to `eframe::run_native`.
 - **State** — `GuiApp` (`crates/ritz-app/src/gui.rs:GuiApp`, struct at line ~101) holds:
   loaded extension specs (`all_specs` = every extension, `cur_specs` = the modules the
@@ -91,6 +92,12 @@ description line), so an unusually long name elides instead of growing the chip 
 crowd the title bar's right-aligned Launch/Cancel cluster. The full text is available as a
 hover tooltip when elided. The chip has never been clickable (`Sense::hover` only) in any
 mode, so this didn't need a click-behavior decision.
+
+*Right-hand controls:* in launch mode the right side holds Launch Game / Cancel Launch; when
+the GUI is standalone (`run_manager`) it holds the "Monitor Running Sessions (N)" button that
+toggles the full-window session monitor ([session-logs.md](session-logs.md)). The two never
+coexist. While the monitor is open `GuiApp::ui` renders only the title bar and the monitor
+below it (no panels of the layout below).
 
 ### Layout: `Mode::Config` — four panels per frame
 

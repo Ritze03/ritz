@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 
 use crate::context::{self, chain_would_have_cycle, collect_parent_chain, collect_parent_presets, merge_modules, AppContext};
 use crate::icon_center::IconCenterCache;
-use crate::log_view::LogView;
+use crate::log_view::Monitor;
 
 use crate::theme::{self, COL_GAME, COL_GLOBAL, COL_PROFILE, ICON_DIRTY, ICON_EDIT, ICON_INHERIT};
 
@@ -45,7 +45,7 @@ const ICON_INFO: &str = "\u{f05a}";
 /// literal. That was wrong — the two are the same affordance, the left column of
 /// their respective modes, and are meant to stay the same width, so nothing
 /// should let a tweak to one silently desync the other.
-const NAV_W: f32 = 280.0;
+pub(crate) const NAV_W: f32 = 280.0;
 
 /// Height of IDE Mode's module-header band, in points.
 ///
@@ -461,7 +461,7 @@ pub fn run_manager(ctx: &AppContext) -> Result<()> {
         .first()
         .cloned()
         .unwrap_or_else(|| ("0".to_string(), "Scratch".to_string()));
-    run(ctx, &appid, &name, vec!["%command%".to_string()], false)?;
+    run(ctx, &appid, &name, vec!["%command%".to_string()], false, true)?;
     Ok(())
 }
 
@@ -470,15 +470,20 @@ pub fn run_manager(ctx: &AppContext) -> Result<()> {
 /// When `launch_mode` is true (opened from the splash) the window shows a top bar
 /// with "Continue" / "Cancel launch"; the returned [`EditOutcome`] tells the
 /// caller whether to proceed with the launch.
+///
+/// `standalone` is true only for [`run_manager`] (ritz started on its own): it
+/// switches on the live-session UI (Running rows, the Monitor button).
 pub fn run(
     ctx: &AppContext,
     appid: &str,
     name: &str,
     game_command: Vec<String>,
     launch_mode: bool,
+    standalone: bool,
 ) -> Result<EditOutcome> {
     let mut app = GuiApp::new(ctx, appid, name, game_command);
     app.launch_mode = launch_mode;
+    app.standalone = standalone;
     let outcome = app.outcome.clone();
 
     let options = eframe::NativeOptions {
@@ -544,6 +549,10 @@ pub struct GuiApp {
     multi_edit: HashMap<String, Vec<String>>,
     /// True when opened from the splash to gate a launch.
     launch_mode: bool,
+    /// True when ritz was started on its own ([`run_manager`]), not opened for a
+    /// game launch. Only then are running sessions scanned and shown (the nav's
+    /// Running rows, the title bar's Monitor button, the monitor view).
+    standalone: bool,
     /// The launch decision (shared so [`run`] can read it after the window closes).
     outcome: Arc<Mutex<EditOutcome>>,
     /// In-progress window-class detection, if any.
@@ -708,8 +717,8 @@ pub struct GuiApp {
     live_sessions: Vec<LiveSession>,
     /// When `live_sessions` was last refreshed; the scan runs about once a second.
     live_scan_at: Option<Instant>,
-    /// The open live-log window, if any.
-    log_view: Option<LogView>,
+    /// The full-window session monitor, when open (standalone only).
+    monitor: Option<Monitor>,
     /// A field the main window should reveal: `(extension id, variable)`. Set by
     /// a click in the inheritance preview, consumed by
     /// [`GuiApp::render_module_settings_body`] once `cur_specs` has caught up with
@@ -1439,6 +1448,7 @@ impl GuiApp {
             text_buffers: HashMap::new(),
             multi_edit: HashMap::new(),
             launch_mode: false,
+            standalone: false,
             outcome: Arc::new(Mutex::new(close_outcome)),
             detect: None,
             nav_sel: NavSel::Game(appid.to_string()),
@@ -1471,7 +1481,7 @@ impl GuiApp {
             inheritance_open_seq: 0,
             live_sessions: Vec::new(),
             live_scan_at: None,
-            log_view: None,
+            monitor: None,
             pending_field_focus: None,
             focus_note: None,
             delete_module_purge: false,
@@ -3337,6 +3347,21 @@ impl GuiApp {
 
         self.render_title_bar(ctx);
 
+        // The session monitor takes over everything below the title bar, so none
+        // of the panels render (and nothing here touches nav or draft state). The
+        // confirm dialog and the pending-close send must still run: a window close
+        // with unsaved drafts raises the former while the monitor is up.
+        if self.monitor.is_some() {
+            self.render_monitor(ctx);
+            if self.render_confirm_dialog(ctx) {
+                self.persist();
+            }
+            if self.pending_close {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        }
+
         egui::SidePanel::left("nav")
             .exact_width(NAV_W)
             .resizable(false)
@@ -3846,13 +3871,6 @@ impl GuiApp {
         self.render_module_dialog(ctx);
 
         self.render_inheritance_preview(ctx, &game_specs);
-
-        if let Some(view) = &mut self.log_view {
-            let live = self.live_sessions.iter().any(|s| s.session == view.path());
-            if !view.show(ctx, live) {
-                self.log_view = None;
-            }
-        }
 
         if self.poll_detect(ctx) {
             changed = true;
@@ -6960,6 +6978,23 @@ impl GuiApp {
                                 }
                             },
                         );
+                    } else if self.standalone {
+                        // Only one of the two can be set, so the right-hand side is
+                        // free here: Launch/Cancel (launch mode) never coexist with
+                        // this button. The OS draws the window buttons, not this bar.
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let label =
+                                format!("Monitor Running Sessions ({})", self.live_sessions.len());
+                            let open = self.monitor.is_some();
+                            let button = if open {
+                                theme::primary_button(label) // pressed look: click again to leave
+                            } else {
+                                theme::secondary_button(label)
+                            };
+                            if ui.add(button).clicked() {
+                                self.monitor = if open { None } else { Some(Monitor::new(None)) };
+                            }
+                        });
                     }
                 });
             });
@@ -9185,14 +9220,15 @@ impl GuiApp {
         // any profile/game from the tree silently flipped the box's category. One
         // destination, one control.
         // Running sessions (live `current*.log` found by `refresh_live_sessions`),
-        // one row per session, above everything else: clicking selects that game
-        // and opens its live log window. Absent when nothing is running.
+        // one row per session, above everything else: clicking opens the session
+        // monitor on it. Absent when nothing is running (and always when not
+        // standalone, since nothing is scanned then).
         if !self.live_sessions.is_empty() {
             ui.label(theme::header_label("Running"));
             for (i, s) in self.live_sessions.iter().enumerate() {
                 let name = self.game_display_name(&s.appid);
                 let label = egui::RichText::new(format!("\u{f04b}{sep}{name}")).color(theme::ACCENT);
-                if full_selectable(ui, false, label).on_hover_text("Open the live log").clicked() {
+                if full_selectable(ui, false, label).on_hover_text("Open in the session monitor").clicked() {
                     action = Some(NavAction::OpenRunning(i));
                 }
             }
@@ -9380,12 +9416,9 @@ impl GuiApp {
             // `duplicating_preset`, which the "Duplicate profile" context-menu
             // item sets just before raising this same creating_profile flag.
             Some(NavAction::OpenRunning(i)) => {
+                // Opens the monitor only: nav selection and drafts stay untouched.
                 if let Some(s) = self.live_sessions.get(i).cloned() {
-                    let name = self.game_display_name(&s.appid);
-                    if self.games.iter().any(|(a, _)| *a == s.appid) {
-                        self.apply_nav_target(&NavTarget::Game(s.appid.clone(), name.clone()));
-                    }
-                    self.log_view = Some(LogView::new(name, s.session));
+                    self.monitor = Some(Monitor::new(Some(s)));
                 }
             }
             Some(NavAction::StartCreateProfile) => {
@@ -9424,12 +9457,25 @@ impl GuiApp {
     /// and ask for a repaint at that cadence so a session that starts while the
     /// window is idle still shows up. See `ritz_core::logs::scan_live`.
     fn refresh_live_sessions(&mut self, ctx: &egui::Context) {
+        if !self.standalone {
+            return; // live sessions are shown only when ritz was started on its own
+        }
         const EVERY: Duration = Duration::from_secs(1);
         if self.live_scan_at.is_none_or(|t| t.elapsed() >= EVERY) {
             self.live_sessions = logs::scan_live(&self.paths.logs_root());
             self.live_scan_at = Some(Instant::now());
         }
         ctx.request_repaint_after(EVERY);
+    }
+
+    /// Draw the session monitor; Back or Escape (unless a dialog is up) closes it.
+    fn render_monitor(&mut self, ctx: &egui::Context) {
+        let Some(mut monitor) = self.monitor.take() else { return };
+        let esc = self.confirm.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let back = monitor.show(ctx, &self.live_sessions, |a| self.game_display_name(a));
+        if !(back || esc) {
+            self.monitor = Some(monitor);
+        }
     }
 
     /// Display name of a game by appid: its saved name, else the appid itself.
@@ -11247,7 +11293,7 @@ fn breadcrumb_chip(ui: &mut egui::Ui, text: &str) {
 
 /// A selectable row that fills the full available width (left-aligned), so the
 /// hover/selection highlight spans the whole column instead of hugging the text.
-fn full_selectable(
+pub(crate) fn full_selectable(
     ui: &mut egui::Ui,
     selected: bool,
     text: impl Into<egui::WidgetText>,
@@ -12729,6 +12775,7 @@ mod tests {
             text_buffers: HashMap::new(),
             multi_edit: HashMap::new(),
             launch_mode: false,
+            standalone: false,
             outcome: Arc::new(Mutex::new(EditOutcome::Continue)),
             detect: None,
             nav_sel: NavSel::Game("42".to_string()),
@@ -12761,7 +12808,7 @@ mod tests {
             inheritance_open_seq: 0,
             live_sessions: Vec::new(),
             live_scan_at: None,
-            log_view: None,
+            monitor: None,
             pending_field_focus: None,
             focus_note: None,
             delete_module_purge: false,
