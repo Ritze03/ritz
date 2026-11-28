@@ -7,6 +7,20 @@ All notable user-facing changes, newest first. Categories:
 **Removed** (things taken out),
 **Info** (notes worth knowing).
 
+## 2026-11-28
+
+### Added
+- **Game logs**: every play session is saved to a log you can read later.
+- **Logs tab**: view the logs of running games live, and browse older ones.
+- **Open Logs**: a button opens the folder with a game's logs.
+- **Log retention**: choose how many logs are kept per game.
+- **Games sorting**: sort the games list by last played or alphabetically.
+- **Top bar tabs**: Profiles, Logs and Settings now sit in the middle of the top bar.
+- **Smaller window**: the window can be made narrow enough for split screen.
+
+### Info
+- **IDE Mode**: it is now hidden by default and can be turned on in the settings.
+
 ## 2026-10-29
 
 ### Removed
