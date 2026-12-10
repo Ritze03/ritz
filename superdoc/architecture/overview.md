@@ -55,6 +55,7 @@ on the first arg:
 | `ritz` (no args / no appid) | settings GUI manager | `main.rs:cmd_gui` |
 | `ritz %command%` | launch coordinator (windowless) | `main.rs:cmd_launch` |
 | `ritz --print %command%` | dry-run, print assembled command | `main.rs:cmd_print` |
+| `ritz --help` / `-h` | print usage text (`HELP`), exit 0; first arg only | `main.rs:main` |
 | `ritz --splash <appid> -- %command%` | splash window | `main.rs:cmd_splash` |
 | `ritz --edit [--launch] <appid> [-- %command%]` | settings GUI for one game | `main.rs:cmd_edit` |
 

@@ -4,6 +4,7 @@
 //! - `ritz` (no args, or no SteamAppId)      → settings GUI
 //! - `ritz %command%`                        → coordinator: splash → (edit) → launch
 //! - `ritz --print %command%`                → dry-run: print the assembled command
+//! - `ritz --help` / `-h`                     → print usage and exit
 //! - `ritz --splash <appid> -- %command%`    → splash window (own process)
 //! - `ritz --edit [--launch] <appid> [-- %command%]` → settings GUI (own process)
 //!
@@ -35,10 +36,28 @@ use context::AppContext;
 use ritz_core::config::GameConfig;
 use ritz_core::steam::SteamCommand;
 
+const HELP: &str = "\
+ritz - Linux game launcher: per-game settings applied when Steam starts a game.
+
+Usage:
+  ritz                       open the settings GUI
+  ritz %command%             Steam launch option: splash, then launch the game
+  ritz --print %command%     dry run: print the assembled command, don't launch
+  ritz --edit <appid>        open the settings GUI for one game
+  ritz --help, -h            show this help
+
+Outside Steam, give the game an id first:
+  RITZ_APPID=<ID> ritz --print %command%
+";
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
 
     let result = match args.first().map(String::as_str) {
+        Some("--help" | "-h") => {
+            print!("{HELP}");
+            Ok(0)
+        }
         Some("--print") => cmd_print(&args[1..]).map(|_| 0),
         Some("--splash") => cmd_splash(&args[1..]),
         Some("--edit") => cmd_edit(&args[1..]),

@@ -7,6 +7,11 @@ All notable user-facing changes, newest first. Categories:
 **Removed** (things taken out),
 **Info** (notes worth knowing).
 
+## 2026-12-10
+
+### Added
+- **Built-in help**: ritz can now show a short summary of how to use it.
+
 ## 2026-11-28
 
 ### Added

@@ -92,6 +92,7 @@ cd ritz && git pull && ./install.sh --install
   launching — handy for checking what a config actually does. Real Steam sets
   `$SteamAppId` for you; running it by hand outside Steam needs an explicit id:
   `RITZ_APPID=<ID> ritz --print %command%`.
+- **Help.** `ritz --help` (or `-h`) lists the ways to run ritz.
 
 ## Modules
 
